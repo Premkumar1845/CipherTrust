@@ -10,7 +10,7 @@ export function Skeleton({ className }: SkeletonProps) {
   return (
     <div
       className={clsx(
-        "animate-pulse rounded-lg bg-white/[0.04]",
+        "ct-placeholder rounded-lg",
         className
       )}
     />
@@ -40,11 +40,11 @@ export function TableRowSkeleton({ cols = 6 }: { cols?: number }) {
 
 export function DashboardSkeleton() {
   return (
-    <div className="p-8">
+    <div role="status" aria-label="Loading dashboard" className="p-8">
       {/* Header */}
       <div className="flex items-start justify-between mb-8">
         <div>
-          <Skeleton className="h-6 w-48 mb-2" />
+          <Skeleton className="h-6 w-48 max-w-full mb-2" />
           <Skeleton className="h-3 w-32" />
         </div>
         <Skeleton className="h-16 w-16 rounded-full" />
@@ -62,10 +62,19 @@ export function DashboardSkeleton() {
         {Array.from({ length: 3 }).map((_, i) => (
           <div key={i} className="glass p-5">
             <Skeleton className="h-4 w-36 mb-2" />
-            <Skeleton className="h-3 w-48" />
+            <Skeleton className="h-3 w-48 max-w-full" />
           </div>
         ))}
       </div>
     </div>
   );
+}
+
+export function RecordSkeleton() {
+  return <div role="status" aria-label="Loading records" className="grid gap-4">
+    {[1, 2, 3].map(row => <div className="glass p-5" key={row}>
+      <Skeleton className="h-4 w-40 max-w-full mb-4" />
+      <Skeleton className="h-3 w-2/3" />
+    </div>)}
+  </div>;
 }
