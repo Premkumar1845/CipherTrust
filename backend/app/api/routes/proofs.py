@@ -3,17 +3,20 @@ CipherTrust — ZK Proof Routes
 """
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.blockchain.algorand_client import algorand
+from app.blockchain.wallet import verify_anchor
 from app.core.database import get_db
 from app.models.user import ConsentRecord, Organization, ZKProof
 from app.schemas.schemas import ProofGenerateRequest, ProofResponse
 from app.services.zk_service import zk_service
 
-router = APIRouter()
+from app.core.security import require_owner
+
+router = APIRouter(dependencies=[Depends(require_owner)])
 
 
 @router.post("/{org_id}/generate", response_model=ProofResponse, status_code=201)
@@ -28,20 +31,24 @@ async def generate_proof(
     if not org:
         raise HTTPException(status_code=404, detail="Organization not found")
 
+    if payload.proof_type == "consent_anchor":
+        raise HTTPException(409, "Confirm a consent to generate this proof.")
+
     # Fetch the consent records
     result = await db.execute(
         select(ConsentRecord).where(
             ConsentRecord.id.in_(payload.consent_ids),
             ConsentRecord.organization_id == org_id,
             ConsentRecord.status == "active",
+            ConsentRecord.expires_at.is_(None) | (ConsentRecord.expires_at > datetime.now(timezone.utc)),
         )
     )
     consents = result.scalars().all()
 
-    if not consents:
+    if not consents or len(consents) != len(set(payload.consent_ids)):
         raise HTTPException(
             status_code=400,
-            detail="No active consent records found for the given IDs",
+            detail="Choose only active consent records from this organisation",
         )
 
     # Create proof record
@@ -88,6 +95,7 @@ async def generate_proof(
 async def submit_proof(
     org_id: int,
     proof_id: int,
+    wallet_txid: str | None = Query(None, pattern=r"^[A-Z2-7]{52}$"),
     db: AsyncSession = Depends(get_db),
 ):
     """Verify proof off-chain and submit proof hash to Algorand."""
@@ -112,11 +120,13 @@ async def submit_proof(
         proof.public_inputs or {},  # type: ignore[arg-type]
     )
 
+    if wallet_txid:
+        await verify_anchor(db, org_id, "proof", proof_id, wallet_txid)
     proof.verification_result = is_valid  # type: ignore[assignment]
     proof.verified_at = datetime.now(timezone.utc)  # type: ignore[assignment]
 
     try:
-        txn_id = algorand.submit_proof(
+        txn_id = wallet_txid or algorand.submit_proof(
             proof_hash=proof.proof_hash,  # type: ignore[arg-type]
             org_id=org_id,
             compliance_type=proof.proof_type,  # type: ignore[arg-type]
