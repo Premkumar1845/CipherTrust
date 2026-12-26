@@ -1,21 +1,12 @@
 "use client";
 
+import AnalyticsLoading from "./loading";
 import { useEffect, useState } from "react";
-import dynamic from "next/dynamic";
+import { LineChart as RechartsLineChart, BarChart as RechartsBarChart, ResponsiveContainer, Line, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from "recharts";
 import { AlertTriangle, AlertCircle, Info, TrendingUp } from "lucide-react";
 import { analyticsApi } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { StatCard, SectionHeader } from "@/components/ui/Cards";
-
-const RechartsLineChart = dynamic(() => import("recharts").then((m) => m.LineChart), { ssr: false });
-const RechartsBarChart = dynamic(() => import("recharts").then((m) => m.BarChart), { ssr: false });
-const ResponsiveContainer = dynamic(() => import("recharts").then((m) => m.ResponsiveContainer), { ssr: false });
-const Line = dynamic(() => import("recharts").then((m) => m.Line), { ssr: false }) as any;
-const Bar = dynamic(() => import("recharts").then((m) => m.Bar), { ssr: false }) as any;
-const XAxis = dynamic(() => import("recharts").then((m) => m.XAxis), { ssr: false }) as any;
-const YAxis = dynamic(() => import("recharts").then((m) => m.YAxis), { ssr: false }) as any;
-const CartesianGrid = dynamic(() => import("recharts").then((m) => m.CartesianGrid), { ssr: false }) as any;
-const Tooltip = dynamic(() => import("recharts").then((m) => m.Tooltip), { ssr: false }) as any;
 
 const RISK_ICON: Record<string, React.ReactNode> = {
   high: <AlertTriangle className="w-4 h-4 text-red-400 flex-shrink-0" />,
@@ -52,13 +43,7 @@ export default function AnalyticsPage() {
       .finally(() => setLoading(false));
   }, [activeOrg?.id]);
 
-  if (loading) {
-    return (
-      <div className="px-4 sm:px-6 lg:px-8 py-6 sm:py-8 flex items-center justify-center min-h-[400px]">
-        <div className="w-5 h-5 border-2 border-indigo-400 border-t-transparent rounded-full crypto-loader" />
-      </div>
-    );
-  }
+  if (loading) return <AnalyticsLoading/>;
 
   if (error) {
     return (
@@ -79,7 +64,7 @@ export default function AnalyticsPage() {
   const lowFlags = riskFlags.filter((f) => f.level === "low");
 
   return (
-    <div className="px-4 sm:px-6 lg:px-8 py-6 sm:py-8 animate-fade-in max-w-full overflow-hidden">
+    <div className="animate-fade-in">
       <SectionHeader
         title="Compliance Analytics"
         desc="Score breakdown, risk flags, and 30-day activity trend."
@@ -172,18 +157,18 @@ export default function AnalyticsPage() {
           <div className="glass gradient-border p-5">
             <p className="text-xs text-slate-400 mb-4 font-display font-semibold">Consent records — 30 days</p>
             <ResponsiveContainer width="100%" height={160}>
-              <RechartsBarChart data={trend} margin={{ top: 0, right: 0, bottom: 0, left: -20 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" vertical={false} />
+              <RechartsBarChart data={trend} margin={{ top: 0, right: 0, bottom: 0, left: -8 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(38,68,124,0.10)" vertical={false} />
                 <XAxis
                   dataKey="date"
-                  tick={{ fill: "#64748b", fontSize: 10 }}
+                  tick={{ fill: "#64748b", fontSize: "0.875rem" }}
                   tickFormatter={(v) => v.slice(5)}
                   tickLine={false}
                   axisLine={false}
-                  interval={6}
+                  interval="preserveStartEnd" minTickGap={20}
                 />
                 <YAxis
-                  tick={{ fill: "#64748b", fontSize: 10 }}
+                  tick={{ fill: "#64748b", fontSize: "0.875rem" }}
                   tickLine={false}
                   axisLine={false}
                   allowDecimals={false}
@@ -193,13 +178,13 @@ export default function AnalyticsPage() {
                     background: "rgba(15,23,42,0.9)",
                     border: "1px solid rgba(255,255,255,0.1)",
                     borderRadius: "12px",
-                    fontSize: "12px",
+                    fontSize: "0.9375rem",
                     color: "#e2e8f0",
                     backdropFilter: "blur(12px)",
                   }}
                   cursor={{ fill: "rgba(99,102,241,0.05)" }}
                 />
-                <Bar dataKey="consents" fill="#6366f1" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="consents" fill="#204ae2" radius={[4, 4, 0, 0]} />
               </RechartsBarChart>
             </ResponsiveContainer>
           </div>
@@ -208,18 +193,18 @@ export default function AnalyticsPage() {
           <div className="glass gradient-border p-5">
             <p className="text-xs text-slate-400 mb-4 font-display font-semibold">ZK proofs generated — 30 days</p>
             <ResponsiveContainer width="100%" height={160}>
-              <RechartsLineChart data={trend} margin={{ top: 0, right: 0, bottom: 0, left: -20 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" vertical={false} />
+              <RechartsLineChart data={trend} margin={{ top: 0, right: 0, bottom: 0, left: -8 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(38,68,124,0.10)" vertical={false} />
                 <XAxis
                   dataKey="date"
-                  tick={{ fill: "#64748b", fontSize: 10 }}
+                  tick={{ fill: "#64748b", fontSize: "0.875rem" }}
                   tickFormatter={(v) => v.slice(5)}
                   tickLine={false}
                   axisLine={false}
-                  interval={6}
+                  interval="preserveStartEnd" minTickGap={20}
                 />
                 <YAxis
-                  tick={{ fill: "#64748b", fontSize: 10 }}
+                  tick={{ fill: "#64748b", fontSize: "0.875rem" }}
                   tickLine={false}
                   axisLine={false}
                   allowDecimals={false}
@@ -229,7 +214,7 @@ export default function AnalyticsPage() {
                     background: "rgba(15,23,42,0.9)",
                     border: "1px solid rgba(255,255,255,0.1)",
                     borderRadius: "12px",
-                    fontSize: "12px",
+                    fontSize: "0.9375rem",
                     color: "#e2e8f0",
                     backdropFilter: "blur(12px)",
                   }}
