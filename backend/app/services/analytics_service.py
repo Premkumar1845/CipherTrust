@@ -44,9 +44,12 @@ class ComplianceAnalyticsService:
                 # active consents
                 func.count().filter(
                     ConsentRecord.status == "active",
+                    (ConsentRecord.expires_at.is_(None) | (ConsentRecord.expires_at > now)),
                 ).label("active_consents"),
                 # anchored consents
                 func.count().filter(
+                    ConsentRecord.status == "active",
+                    (ConsentRecord.expires_at.is_(None) | (ConsentRecord.expires_at > now)),
                     ConsentRecord.is_anchored == True,
                 ).label("anchored_consents"),
                 # expired (still marked active but past expiry)
@@ -57,6 +60,7 @@ class ComplianceAnalyticsService:
                 # unanchored active
                 func.count().filter(
                     ConsentRecord.status == "active",
+                    (ConsentRecord.expires_at.is_(None) | (ConsentRecord.expires_at > now)),
                     ConsentRecord.is_anchored == False,
                 ).label("unanchored_consents"),
                 # revoked
@@ -109,7 +113,7 @@ class ComplianceAnalyticsService:
             "total_proofs": proof_row.total_proofs or 0,
             "verified": proof_row.verified_proofs or 0,
             "generated_proofs": proof_row.generated_proofs or 0,
-            "latest_proof_date": proof_row.latest_proof_date,
+            "latest_proof_date": proof_row.latest_proof_date.replace(tzinfo=timezone.utc) if proof_row.latest_proof_date else None,
             "total_certs": cert_row.total_certs or 0,
             "active_cert": cert_row.active_certs or 0,
         }
@@ -194,38 +198,38 @@ class ComplianceAnalyticsService:
         # Single query per table, grouped by day
         consent_rows = (await db.execute(
             select(
-                cast(ConsentRecord.created_at, Date).label("day"),
+                func.date(ConsentRecord.created_at).label("day"),
                 func.count().label("cnt"),
             )
             .where(
                 ConsentRecord.organization_id == org_id,
                 ConsentRecord.created_at >= start,
             )
-            .group_by(cast(ConsentRecord.created_at, Date))
+            .group_by(func.date(ConsentRecord.created_at))
         )).all()
 
         proof_rows = (await db.execute(
             select(
-                cast(ZKProof.created_at, Date).label("day"),
+                func.date(ZKProof.created_at).label("day"),
                 func.count().label("cnt"),
             )
             .where(
                 ZKProof.organization_id == org_id,
                 ZKProof.created_at >= start,
             )
-            .group_by(cast(ZKProof.created_at, Date))
+            .group_by(func.date(ZKProof.created_at))
         )).all()
 
-        consent_map = {row.day: row.cnt for row in consent_rows}
-        proof_map = {row.day: row.cnt for row in proof_rows}
+        consent_map = {str(row.day): row.cnt for row in consent_rows}
+        proof_map = {str(row.day): row.cnt for row in proof_rows}
 
         trend = []
         for i in range(days - 1, -1, -1):
             d = (now - timedelta(days=i)).date()
             trend.append({
                 "date": d.isoformat(),
-                "consents": consent_map.get(d, 0),
-                "proofs": proof_map.get(d, 0),
+                "consents": consent_map.get(d.isoformat(), 0),
+                "proofs": proof_map.get(d.isoformat(), 0),
             })
         return trend
 
