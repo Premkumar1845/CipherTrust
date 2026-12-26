@@ -7,6 +7,10 @@ module.exports = {
   ],
   theme: {
     extend: {
+      fontSize: {
+        xs: ["var(--type-caption, .875rem)", { lineHeight: "1.45" }],
+        sm: ["var(--type-body, 1rem)", { lineHeight: "1.5" }],
+      },
       colors: {
         brand: {
           50: "#eef2ff",
