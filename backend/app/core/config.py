@@ -46,8 +46,8 @@ class Settings(BaseSettings):
     CORS_ORIGINS: List[str] = ["http://localhost:3000", "http://localhost:3001", "https://ciphertrust.vercel.app"]
 
     # Algorand
-    ALGORAND_NODE_URL: str = "https://testnet-api.algonode.cloud"
-    ALGORAND_INDEXER_URL: str = "https://testnet-idx.algonode.cloud"
+    ALGORAND_NODE_URL: str = "https://testnet-api.4160.nodely.dev"
+    ALGORAND_INDEXER_URL: str = "https://testnet-idx.4160.nodely.dev"
     ALGORAND_NETWORK: str = "testnet"
     ALGORAND_DEPLOYER_MNEMONIC: str = ""
 
