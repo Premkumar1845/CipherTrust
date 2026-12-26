@@ -1,30 +1,13 @@
 import type { Metadata } from "next";
-import { Inter, Manrope, JetBrains_Mono } from "next/font/google";
 import "../styles/globals.css";
 import { ToastProvider } from "@/components/ui/Toast";
 
-const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-inter",
-  display: "swap",
-});
-
-const manrope = Manrope({
-  subsets: ["latin"],
-  variable: "--font-manrope",
-  display: "swap",
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
-  variable: "--font-jetbrains",
-  display: "swap",
-});
+import "../styles/studio.css";
 
 export const metadata: Metadata = {
   title: "CipherTrust",
   description:
-    "Zero-knowledge proof based DPDPA compliance verification. Prove compliance without exposing personal data.",
+    "Manage consent records and explore compliance workflows on Algorand TestNet.",
   icons: {
     icon: "/favicon.svg",
   },
@@ -32,8 +15,8 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`dark ${inter.variable} ${manrope.variable} ${jetbrainsMono.variable}`}>
-      <body className="min-h-screen bg-[#0B1326] text-slate-200 antialiased font-sans">
+    <html lang="en" className="studio">
+      <body className="min-h-screen antialiased font-sans">
         <ToastProvider>
           {children}
         </ToastProvider>
