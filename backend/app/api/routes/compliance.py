@@ -4,8 +4,9 @@ CipherTrust — Compliance Routes
 import io
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
+from fastapi.concurrency import run_in_threadpool
 from reportlab.lib import colors  # type: ignore[import-untyped]
 from reportlab.lib.pagesizes import A4  # type: ignore[import-untyped]
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet  # type: ignore[import-untyped]
@@ -17,20 +18,26 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.blockchain.algorand_client import algorand
+from app.blockchain.wallet import verify_anchor
 from app.core.database import get_db
 from app.models.user import (
     ComplianceCertificate, ConsentRecord, Organization, ZKProof
 )
+from app.services.consent_evidence import SHARED_PROOF, invalidate_analytics
+from app.services.analytics_service import analytics_service
 from app.schemas.schemas import CertificateResponse, ComplianceSummary
 
-router = APIRouter()
+from app.core.security import get_current_user, require_owner, require_summary_access
+
+router = APIRouter(dependencies=[Depends(get_current_user)])
 
 
-@router.post("/{org_id}/issue-certificate", response_model=CertificateResponse, status_code=201)
+@router.post("/{org_id}/issue-certificate", response_model=CertificateResponse, status_code=201, dependencies=[Depends(require_owner)])
 async def issue_certificate(
     org_id: int,
     proof_id: int,
     regulation: str = "DPDPA",
+    wallet_txid: str | None = Query(None, pattern=r"^[A-Z2-7]{52}$"),
     db: AsyncSession = Depends(get_db),
 ):
     """Issue a compliance certificate (NFT/ASA) for a verified proof."""
@@ -48,6 +55,12 @@ async def issue_certificate(
             detail="Verified proof not found. Submit and verify a proof first.",
         )
 
+    if proof.proof_type == SHARED_PROOF:
+        raise HTTPException(409, "Consent certificates are created during confirmation.")
+    if wallet_txid:
+        if regulation != "DPDPA":
+            raise HTTPException(422, "Only DPDPA demo certificates are supported.")
+        await verify_anchor(db, org_id, "certificate", proof_id, wallet_txid)
     now = datetime.now(timezone.utc)
     cert = ComplianceCertificate(
         organization_id=org_id,
@@ -67,7 +80,7 @@ async def issue_certificate(
     await db.flush()
 
     try:
-        onchain = algorand.issue_certificate(org_id, proof_id, regulation)
+        onchain = {"txn_id": wallet_txid} if wallet_txid else algorand.issue_certificate(org_id, proof_id, regulation)
         cert.txn_id = onchain["txn_id"]  # type: ignore[assignment]
         cert.asset_id = onchain.get("asset_id")  # type: ignore[assignment]
         await db.flush()
@@ -77,17 +90,36 @@ async def issue_certificate(
         raise HTTPException(status_code=500, detail=f"Certificate issuance failed: {str(e)}")
 
 
-@router.get("/{org_id}/certificates", response_model=list[CertificateResponse])
+@router.delete("/{org_id}/certificates/{cert_id}", status_code=204, dependencies=[Depends(require_owner)])
+async def delete_certificate(org_id: int, cert_id: int, db: AsyncSession = Depends(get_db)):
+    cert = await db.scalar(select(ComplianceCertificate).where(
+        ComplianceCertificate.organization_id == org_id, ComplianceCertificate.id == cert_id,
+    ))
+    if not cert:
+        raise HTTPException(404, "Certificate not found")
+    await db.delete(cert)
+    await db.flush()
+    await invalidate_analytics(org_id)
+
+
+@router.get("/{org_id}/certificates", response_model=list[CertificateResponse], dependencies=[Depends(require_owner)])
 async def list_certificates(org_id: int, db: AsyncSession = Depends(get_db)):
     result = await db.execute(
         select(ComplianceCertificate).where(
             ComplianceCertificate.organization_id == org_id
         )
     )
-    return result.scalars().all()
+    certificates = result.scalars().all()
+    output = []
+    for cert in certificates:
+        response = CertificateResponse.model_validate(cert)
+        if cert.expires_at and cert.expires_at.replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc):
+            response.status = "expired"
+        output.append(response)
+    return output
 
 
-@router.get("/{org_id}/summary", response_model=ComplianceSummary)
+@router.get("/{org_id}/summary", response_model=ComplianceSummary, dependencies=[Depends(require_summary_access)])
 async def compliance_summary(org_id: int, db: AsyncSession = Depends(get_db)):
     """Full compliance summary for regulator / auditor view."""
     result = await db.execute(select(Organization).where(Organization.id == org_id))
@@ -102,6 +134,7 @@ async def compliance_summary(org_id: int, db: AsyncSession = Depends(get_db)):
         select(func.count()).where(
             ConsentRecord.organization_id == org_id,
             ConsentRecord.status == "active",
+            ConsentRecord.expires_at.is_(None) | (ConsentRecord.expires_at > datetime.now(timezone.utc)),
         )
     )
     total_proofs = await db.scalar(
@@ -125,41 +158,51 @@ async def compliance_summary(org_id: int, db: AsyncSession = Depends(get_db)):
     is_compliant = (
         latest_cert is not None
         and latest_cert.status == "compliant"
-        and (latest_cert.expires_at is None or latest_cert.expires_at > datetime.now(timezone.utc))
+        and (latest_cert.expires_at is None or latest_cert.expires_at.replace(tzinfo=timezone.utc) > datetime.now(timezone.utc))
     )
 
+    latest_response = CertificateResponse.model_validate(latest_cert) if latest_cert else None
+    if latest_response and latest_response.status == "compliant" and not is_compliant:
+        latest_response.status = "expired"
     return ComplianceSummary(
         organization_id=org_id,
         organization_name=org.name,  # type: ignore[arg-type]
-        compliance_score=org.compliance_score,  # type: ignore[arg-type]
+        compliance_score=await analytics_service.calculate_score(org_id, db),  # type: ignore[arg-type]
         total_consents=total_consents or 0,
         active_consents=active_consents or 0,
         total_proofs=total_proofs or 0,
         verified_proofs=verified_proofs or 0,
-        latest_certificate=latest_cert,  # type: ignore[arg-type]
+        latest_certificate=latest_response,  # type: ignore[arg-type]
         is_compliant=is_compliant,  # type: ignore[arg-type]
     )
 
 
 @router.get("/verify/{txn_id}")
-async def verify_by_txn(txn_id: str):
-    """Public endpoint — verify a compliance proof by Algorand transaction ID."""
+async def verify_by_txn(txn_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    """Look up a confirmed transaction. This does not verify a proof."""
     try:
-        txn = algorand.get_transaction(txn_id)
-        return {
-            "txn_id": txn_id,
-            "verified": True,
-            "block": txn.get("confirmed-round"),
-            "timestamp": txn.get("round-time"),
-            "note": txn.get("txn", {}).get("note"),
-        }
-    except Exception as e:
-        raise HTTPException(status_code=404, detail=f"Transaction not found: {str(e)}")
+        txn = (await run_in_threadpool(algorand.get_transaction, txn_id))["transaction"]
+        if txn.get("id") != txn_id or not txn.get("confirmed-round"):
+            raise ValueError("Unconfirmed transaction")
+    except Exception as exc:
+        raise HTTPException(404, "Transaction not found") from exc
+
+    query = select(ZKProof).where(ZKProof.txn_id == txn_id)
+    if user.role not in ("regulator", "auditor"):
+        query = query.where(ZKProof.organization_id == user.organization_id)
+    proof = await db.scalar(query)
+    return {
+        "txn_id": txn_id,
+        "confirmed": True,
+        "block": txn["confirmed-round"],
+        "timestamp": txn.get("round-time"),
+        "proof_id": proof.id if proof else None,
+        "proof_status": proof.status if proof else None,
+        "organization_id": proof.organization_id if proof else None,
+    }
 
 
-# ─── PDF Certificate Download ─────────────────────────────────────────────────
-
-@router.get("/{org_id}/certificates/{cert_id}/pdf")
+@router.get("/{org_id}/certificates/{cert_id}/pdf", dependencies=[Depends(require_owner)])
 async def download_certificate_pdf(
     org_id: int,
     cert_id: int,
@@ -187,7 +230,7 @@ async def download_certificate_pdf(
 
     # Custom styles
     title_style = ParagraphStyle("CertTitle", parent=styles["Title"], fontSize=22,
-                                  textColor=colors.HexColor("#4f46e5"), spaceAfter=4)
+                                  textColor=colors.HexColor("#18594a"), spaceAfter=4)
     subtitle_style = ParagraphStyle("Subtitle", parent=styles["Normal"], fontSize=11,
                                      textColor=colors.HexColor("#64748b"), spaceAfter=12)
     heading_style = ParagraphStyle("SectionHead", parent=styles["Heading2"], fontSize=13,
@@ -201,17 +244,20 @@ async def download_certificate_pdf(
 
     # Header
     elements.append(Paragraph("CipherTrust", title_style))
-    elements.append(Paragraph("Privacy-Preserving RegTech Protocol on Algorand", subtitle_style))
+    elements.append(Paragraph("TestNet demonstration only. Simulated proofs do not establish legal compliance.", subtitle_style))
     elements.append(HRFlowable(width="100%", thickness=1, color=colors.HexColor("#e2e8f0")))
     elements.append(Spacer(1, 8 * mm))
 
     # Certificate title
     cert_title_style = ParagraphStyle("CertName", parent=styles["Title"], fontSize=18,
                                        textColor=colors.HexColor("#0f172a"), spaceAfter=4)
-    elements.append(Paragraph(f"{cert.regulation} Compliance Certificate", cert_title_style))
-    status_color = "#10b981" if cert.status in ("compliant", "active") else "#ef4444"
+    elements.append(Paragraph(f"{cert.regulation} Demo Certificate", cert_title_style))
+    display_status = cert.status
+    if cert.expires_at and cert.expires_at.replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc):
+        display_status = "expired"
+    status_color = "#10b981" if display_status in ("compliant", "active") else "#ef4444"
     elements.append(Paragraph(
-        f'Status: <font color="{status_color}"><b>{cert.status.upper()}</b></font>',
+        f'Status: <font color="{status_color}"><b>{display_status.upper()}</b></font>',
         body_style,
     ))
     elements.append(Spacer(1, 6 * mm))
@@ -237,7 +283,7 @@ async def download_certificate_pdf(
 
     table = Table(data, colWidths=[130, 340])
     table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#4f46e5")),
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#18594a")),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
         ("FONTSIZE", (0, 0), (-1, -1), 9),
@@ -257,9 +303,12 @@ async def download_certificate_pdf(
     elements.append(Paragraph("On-Chain Verification", heading_style))
     if cert.txn_id:  # type: ignore[truthy-bool]
         lora_url = f"https://lora.algokit.io/testnet/transaction/{cert.txn_id}"
+        source = ("This demo certificate references the consent transaction. "
+                  if meta.get("transaction_source") == "consent"
+                  else "Certificate transaction on Algorand. ")
         elements.append(Paragraph(
-            f'This certificate is anchored on the Algorand blockchain. '
-            f'Verify at: <link href="{lora_url}" color="#4f46e5">{lora_url}</link>',
+            source +
+            f'Verify at: <link href="{lora_url}" color="#18594a">{lora_url}</link>',
             body_style,
         ))
     else:
@@ -270,7 +319,7 @@ async def download_certificate_pdf(
     elements.append(Spacer(1, 3 * mm))
     elements.append(Paragraph(
         f"Generated by CipherTrust · {datetime.now(timezone.utc).strftime('%d %b %Y %H:%M UTC')} · "
-        "This is a cryptographic compliance certificate. Tamper-evident via Algorand.",
+        "For demonstration purposes only.",
         small_style,
     ))
 
