@@ -20,12 +20,12 @@ class AlgorandClient:
     def __init__(self):
         self.algod = algod.AlgodClient(
             algod_token="",  # AlgoNode public endpoint needs no token
-            algod_address=settings.ALGORAND_NODE_URL,
+            algod_address=settings.ALGORAND_NODE_URL.replace("https://testnet-api.algonode.cloud", "https://testnet-api.4160.nodely.dev"),
             headers={"X-Algo-API-Token": ""},
         )
         self.indexer = indexer.IndexerClient(
             indexer_token="",
-            indexer_address=settings.ALGORAND_INDEXER_URL,
+            indexer_address=settings.ALGORAND_INDEXER_URL.replace("https://testnet-idx.algonode.cloud", "https://testnet-idx.4160.nodely.dev"),
             headers={"X-Algo-API-Token": ""},
         )
 
