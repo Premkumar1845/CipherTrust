@@ -1,10 +1,12 @@
 "use client";
 
+import { RecordSkeleton } from "@/components/ui/Skeleton";
 import { useEffect, useState } from "react";
-import { Users, Plus, Anchor, Trash2, ExternalLink, Paperclip } from "lucide-react";
-import { consentApi } from "@/lib/api";
+import { Users, Plus, Trash2, ExternalLink, Paperclip } from "lucide-react";
+import { consentApi, proofApi } from "@/lib/api";
+import { publish, actionError, usePeraWallet } from "@/lib/usePeraWallet";
+import Link from "next/link";
 import { useStore } from "@/lib/store";
-import { usePeraWallet } from "@/lib/usePeraWallet";
 import { StatusBadge, HashDisplay, SectionHeader, EmptyState } from "@/components/ui/Cards";
 import { useToast } from "@/components/ui/Toast";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
@@ -18,9 +20,14 @@ const CONSENT_TYPES = [
 
 export default function ConsentPage() {
   const { activeOrg } = useStore();
-  const { walletAddress, connect, signAndSendPayment } = usePeraWallet();
+  const { walletAddress, isConnecting } = usePeraWallet();
+  const canSign = !!walletAddress && activeOrg?.wallet_address === walletAddress && !isConnecting;
+  const [linked,setLinked] = useState<Set<string>>(new Set());
+  const [removeId,setRemoveId] = useState<number|null>(null);
+  const [saving,setSaving] = useState(false);
+  const [filter,setFilter] = useState("");
   const toast = useToast();
-  const [consents, setConsents] = useState<any[]>([]);
+  const [records, setConsents] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -33,13 +40,15 @@ export default function ConsentPage() {
   const [expiresAt, setExpiresAt] = useState("");
   const [document, setDocument] = useState<File | null>(null);
 
+  const consents = records.filter(c => [c.purpose,c.consent_type,c.status,c.id].join(" ").toLowerCase().includes(filter.toLowerCase()));
   const orgId = activeOrg?.id;
 
   const load = async () => {
     if (!orgId) return;
     try {
-      const res = await consentApi.list(orgId);
-      setConsents(res.data.filter((c: any) => c.status !== "revoked"));
+      const [res, proofs] = await Promise.all([consentApi.list(orgId), proofApi.list(orgId)]);
+      setLinked(new Set(proofs.data.filter((p: any)=>p.proof_type==="consent_anchor").map((p: any)=>p.txn_id)));
+      setConsents(res.data.slice().reverse());
     } catch {
       toast.error("Failed to load consent records");
     } finally {
@@ -53,96 +62,78 @@ export default function ConsentPage() {
     e.preventDefault();
     if (!orgId) return;
 
-    // Ensure wallet is connected before proceeding
-    let addr = walletAddress;
-    if (!addr) {
-      toast.info("Please connect your Pera Wallet to sign the transaction.");
-      addr = await connect();
-      if (!addr) {
-        toast.error("Wallet connection required to tokenise consent on-chain.");
-        return;
-      }
-    }
-
+    const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    const signNow = submitter?.value === "sign" && canSign;
     setSubmitting(true);
     try {
       // 1. Create consent record in the database (no blockchain yet)
-      const createRes = await consentApi.create(orgId, {
+      const {data} = await consentApi.create(orgId, {
         user_identifier: userId,
         consent_type: consentType,
         purpose,
-        expires_at: expiresAt || undefined,
+        expires_at: expiresAt ? new Date(expiresAt).toISOString() : undefined,
         document: document || undefined,
       });
-      const consentId = createRes.data.id;
 
-      toast.info("Consent record saved. Please approve the 1 ALGO transaction in Pera Wallet...");
 
-      // 2. Get transaction parameters from backend
-      const txnRes = await consentApi.buildAnchorTxn(orgId, consentId);
-      const txnParams = txnRes.data;
-
-      // 3. Sign via Pera Wallet (user must approve)
-      const txnId = await signAndSendPayment(txnParams);
-
-      // 4. Confirm the anchor on backend
-      await consentApi.confirmAnchor(orgId, consentId, txnId);
-
-      toast.success("Consent tokenised on Algorand! 1 ALGO anchored on-chain.");
+      setFilter("");
       setShowForm(false);
       setUserId(""); setPurpose(""); setExpiresAt(""); setDocument(null);
-      await load();
-    } catch (e: any) {
-      if (e?.message?.includes("rejected") || e?.message?.includes("cancelled")) {
-        toast.error("Transaction cancelled — consent record saved but not anchored.");
-      } else {
-        toast.error(e?.response?.data?.detail || e?.message || "Failed to create consent record");
+      if (signNow) await handleAnchor(data.id);
+      else {
+        toast.info("Consent saved. Select Sign when you are ready.");
+        await load();
       }
-      await load(); // reload to show unanchored record
+    } catch (e: any) {
+      toast.error(actionError(e));
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleAnchor = async (consentId: number) => {
-    if (!orgId) return;
-
-    // Ensure wallet is connected
-    let addr = walletAddress;
-    if (!addr) {
-      toast.info("Please connect your Pera Wallet to sign the transaction.");
-      addr = await connect();
-      if (!addr) {
-        toast.error("Wallet connection required to anchor on-chain.");
-        return;
-      }
-    }
-
+  const handleAnchor = async (consentId: number, historical = false) => {
+    if (!orgId || anchoring !== null) return;
     setAnchoring(consentId);
     try {
-      // 1. Build transaction params from backend
-      const txnRes = await consentApi.buildAnchorTxn(orgId, consentId);
-      const txnParams = txnRes.data;
-
-      toast.info("Please approve the 1 ALGO transaction in Pera Wallet...");
-
-      // 2. Sign via Pera Wallet
-      const txnId = await signAndSendPayment(txnParams);
-
-      // 3. Confirm on backend
-      await consentApi.confirmAnchor(orgId, consentId, txnId);
-
-      toast.success("Consent hash anchored on Algorand.");
-      await load();
-    } catch (e: any) {
-      if (e?.message?.includes("rejected") || e?.message?.includes("cancelled")) {
-        toast.error("Transaction cancelled by user.");
-      } else {
-        toast.error(e?.response?.data?.detail || e?.message || "Anchoring failed");
-      }
+      if (historical) await consentApi.completeEvidence(orgId, consentId);
+      else await publish("consent", consentId, id => consentApi.confirmAnchor(orgId, consentId, id));
+      toast.success("Proof and certificate created from the consent transaction.");
+    } catch (error) {
+      toast.error("Consent saved. " + actionError(error));
     } finally {
+      await load();
       setAnchoring(null);
     }
+  };
+
+  const handleDelete = async () => {
+    if (!orgId || removeId === null || saving) return;
+    setSaving(true);
+    try {
+      await consentApi.remove(orgId, removeId);
+      setConsents(items=>items.filter(item=>item.id!==removeId));
+      toast.success("Consent deleted. Proof history is unchanged.");
+    } catch (error) {
+      toast.error(actionError(error));
+    } finally {
+      setSaving(false);
+      setRemoveId(null);
+    }
+  };
+
+  const actions = (c: {id:number; status:string; is_anchored:boolean; txn_id:string}) => {
+    const busy = anchoring !== null || submitting || saving;
+    return <div className="record-actions">
+      {c.status==="active" && <>
+        {(!c.is_anchored || !linked.has(c.txn_id)) &&
+          <button className="anchor-link" disabled={busy} onClick={()=>handleAnchor(c.id,c.is_anchored)}>
+            {anchoring===c.id ? "Working…" : c.is_anchored ? "Create evidence" : "Sign"}
+          </button>}
+        <button disabled={busy} onClick={()=>setConfirmRevoke(c.id)}>Revoke</button>
+      </>}
+      <button className="delete-record" disabled={busy} aria-label={`Delete consent #${c.id}`}
+        onClick={()=>setRemoveId(c.id)}><Trash2 size={14}/> Delete</button>
+    </div>;
   };
 
   const handleRevoke = async () => {
@@ -159,10 +150,10 @@ export default function ConsentPage() {
   };
 
   return (
-    <div className="px-4 sm:px-6 lg:px-8 py-6 sm:py-8 animate-fade-in max-w-full overflow-hidden">
+    <div className="animate-fade-in">
       <SectionHeader
         title="Consent Records"
-        desc="DPDPA-compliant consent data — hashed before storage, anchored on Algorand."
+        desc="Sign once in Pera to create a proof and certificate. For older signed records, select Create evidence."
         action={
           <button
             onClick={() => setShowForm(!showForm)}
@@ -174,6 +165,20 @@ export default function ConsentPage() {
         }
       />
 
+      <div className="flow-tools">
+        <input className="input-field" aria-label="Filter records" placeholder="Search purpose, type or status" value={filter} onChange={e=>setFilter(e.target.value)}/>
+        <Link href="/dashboard/proofs">View proofs →</Link>
+        <Link href="/dashboard/certificates">Certificates →</Link>
+      </div>
+      <ConfirmModal
+        open={removeId !== null}
+        title={`Delete consent #${removeId}?`}
+        message="This permanently removes the consent from CipherTrust and expires its linked certificate. The proof and any TestNet transaction remain."
+        confirmLabel={saving ? "Deleting…" : "Delete consent"}
+        destructive
+        onConfirm={handleDelete}
+        onCancel={()=>{if (!saving) setRemoveId(null);}}
+      />
       <ConfirmModal
         open={confirmRevoke !== null}
         title="Revoke consent"
@@ -188,13 +193,13 @@ export default function ConsentPage() {
       {showForm && (
         <div className="glass gradient-border p-4 sm:p-6 mb-6 animate-slide-up">
           <h3 className="text-sm font-display font-semibold text-white mb-2">New consent record</h3>
-          <p className="text-xs text-slate-500 mb-4">Creating a record will prompt your <span className="text-indigo-400 font-semibold">Pera Wallet</span> to approve a <span className="text-indigo-400 font-semibold">1 ALGO</span> on-chain transaction.</p>
+          <p className="text-xs text-slate-500 mb-4">{canSign ? "Signing publishes the consent hash on TestNet. The network fee is 0.001 ALGO." : "Save now and sign later, or connect your registered Pera account to sign immediately."}</p>
           <form onSubmit={handleCreate} className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="input-label">User identifier</label>
+              <label htmlFor="userId" className="input-label">User identifier</label>
               <input
                 type="text"
-                value={userId}
+                id="userId" value={userId}
                 onChange={(e) => setUserId(e.target.value)}
                 required
                 className="input-field"
@@ -202,9 +207,9 @@ export default function ConsentPage() {
               />
             </div>
             <div>
-              <label className="input-label">Consent type</label>
+              <label htmlFor="consentType" className="input-label">Consent type</label>
               <select
-                value={consentType}
+                id="consentType" value={consentType}
                 onChange={(e) => setConsentType(e.target.value)}
                 className="input-field"
               >
@@ -214,10 +219,10 @@ export default function ConsentPage() {
               </select>
             </div>
             <div className="md:col-span-2">
-              <label className="input-label">Purpose</label>
+              <label htmlFor="purpose" className="input-label">Purpose</label>
               <input
                 type="text"
-                value={purpose}
+                id="purpose" value={purpose}
                 onChange={(e) => setPurpose(e.target.value)}
                 required
                 minLength={10}
@@ -226,24 +231,24 @@ export default function ConsentPage() {
               />
             </div>
             <div>
-              <label className="input-label">Expires at (optional)</label>
+              <label htmlFor="expiresAt" className="input-label">Expires at (optional)</label>
               <input
                 type="datetime-local"
-                value={expiresAt}
+                id="expiresAt" value={expiresAt}
                 onChange={(e) => setExpiresAt(e.target.value)}
                 className="input-field"
               />
             </div>
             <div className="md:col-span-2">
-              <label className="input-label">Supporting document (optional)</label>
+              <label htmlFor="document" className="input-label">Supporting document (optional)</label>
               <div className="relative">
                 <input
-                  type="file"
+                  id="document" type="file"
                   onChange={(e) => setDocument(e.target.files?.[0] || null)}
                   className="input-field file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-indigo-500/20 file:text-indigo-400 hover:file:bg-indigo-500/30 file:cursor-pointer"
                 />
                 {document && (
-                  <p className="mt-1 text-[11px] text-slate-500 flex items-center gap-1">
+                  <p className="mt-1 text-xs text-slate-500 flex items-center gap-1">
                     <Paperclip className="w-3 h-3" />
                     {document.name} ({(document.size / 1024).toFixed(1)} KB)
                   </p>
@@ -251,8 +256,11 @@ export default function ConsentPage() {
               </div>
             </div>
             <div className="flex items-end gap-3 flex-wrap md:col-span-2">
-              <button type="submit" disabled={submitting} className="btn-primary whitespace-nowrap">
-                {submitting ? "Waiting for Pera approval..." : "Save & anchor (1 ALGO)"}
+              {canSign && <button type="submit" value="sign" disabled={submitting || anchoring !== null} className="btn-primary">
+                {submitting ? "Saving…" : "Save & sign once"}
+              </button>}
+              <button type="submit" value="save" disabled={submitting || anchoring !== null} className={canSign ? "btn-secondary" : "btn-primary"}>
+                {canSign ? "Save only" : "Save record"}
               </button>
               <button type="button" onClick={() => setShowForm(false)} className="btn-secondary">
                 Cancel
@@ -263,15 +271,11 @@ export default function ConsentPage() {
       )}
 
       {/* Content */}
-      {loading ? (
-        <div className="flex justify-center py-16">
-          <div className="w-5 h-5 border-2 border-indigo-400 border-t-transparent rounded-full crypto-loader" />
-        </div>
-      ) : consents.length === 0 ? (
+      {loading ? <RecordSkeleton/> : consents.length === 0 ? (
         <EmptyState
           icon={<Users className="w-10 h-10" />}
-          title="No consent records yet"
-          desc="Add your first consent record to begin building your compliance proof."
+          title={filter ? "No matching records" : "No consent records yet"}
+          desc={filter ? "Try another search or clear the filter." : "Add a record, review it, then sign in Pera."}
         />
       ) : (
         <>
@@ -282,7 +286,7 @@ export default function ConsentPage() {
                 <thead>
                   <tr className="border-b border-white/[0.06]">
                     {["User hash", "Type", "Purpose", "Doc", "Granted", "Status", "On-chain", "Actions"].map((h) => (
-                      <th key={h} className="px-4 py-3 text-left text-[10px] text-slate-500 font-semibold uppercase tracking-wider whitespace-nowrap">
+                      <th key={h} className="px-4 py-3 text-left text-xs text-slate-500 font-semibold uppercase tracking-wider whitespace-nowrap">
                         {h}
                       </th>
                     ))}
@@ -292,7 +296,7 @@ export default function ConsentPage() {
                   {consents.map((c) => (
                     <tr key={c.id} className="hover:bg-white/[0.02] transition-colors">
                       <td className="px-4 py-3">
-                        <HashDisplay hash={c.user_identifier_hash} />
+                        <span className="text-xs text-slate-500">#{c.id}</span> <HashDisplay hash={c.user_identifier_hash} />
                       </td>
                       <td className="px-4 py-3 text-slate-300 text-xs capitalize whitespace-nowrap">
                         {c.consent_type.replace(/_/g, " ")}
@@ -319,43 +323,20 @@ export default function ConsentPage() {
                       <td className="px-4 py-3">
                         {c.is_anchored && c.txn_id ? (
                           <a
-                            href={`https://lora.algokit.io/testnet/transaction/${c.txn_id}`}
+                            title={c.txn_id} href={`https://lora.algokit.io/testnet/transaction/${c.txn_id}`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 border border-emerald-500/20 hover:border-emerald-500/40 text-emerald-400 hover:text-emerald-300 rounded-lg text-[11px] transition-all duration-200 hover:shadow-[0_0_10px_rgba(16,185,129,0.1)] whitespace-nowrap"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 border border-emerald-500/20 hover:border-emerald-500/40 text-emerald-400 hover:text-emerald-300 rounded-lg text-xs transition-all duration-200 hover:shadow-[0_0_10px_rgba(16,185,129,0.1)] whitespace-nowrap"
                           >
                             <ExternalLink className="w-3 h-3" />
-                            View on Lora
+                            {c.txn_id.slice(0,7)}…{c.txn_id.slice(-5)}
                           </a>
                         ) : (
                           <span className="text-xs text-slate-600">Not anchored</span>
                         )}
                       </td>
                       <td className="px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          {!c.is_anchored && c.status === "active" && (
-                            <button
-                              onClick={() => handleAnchor(c.id)}
-                              disabled={anchoring === c.id}
-                              title="Anchor on Algorand"
-                              className="p-1.5 text-slate-500 hover:text-indigo-400 disabled:opacity-40 transition-colors"
-                            >
-                              {anchoring === c.id
-                                ? <div className="w-3.5 h-3.5 border border-indigo-400 border-t-transparent rounded-full crypto-loader" />
-                                : <Anchor className="w-3.5 h-3.5" />
-                              }
-                            </button>
-                          )}
-                          {c.status === "active" && (
-                            <button
-                              onClick={() => setConfirmRevoke(c.id)}
-                              title="Revoke consent"
-                              className="p-1.5 text-slate-500 hover:text-red-400 transition-colors"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
+                        {actions(c)}
                       </td>
                     </tr>
                   ))}
@@ -378,42 +359,21 @@ export default function ConsentPage() {
                     </div>
                     <p className="text-xs text-slate-500 truncate">{c.purpose}</p>
                   </div>
-                  <div className="flex items-center gap-1.5 flex-shrink-0">
-                    {!c.is_anchored && c.status === "active" && (
-                      <button
-                        onClick={() => handleAnchor(c.id)}
-                        disabled={anchoring === c.id}
-                        className="p-1.5 text-slate-500 hover:text-indigo-400 disabled:opacity-40 transition-colors"
-                      >
-                        {anchoring === c.id
-                          ? <div className="w-3.5 h-3.5 border border-indigo-400 border-t-transparent rounded-full crypto-loader" />
-                          : <Anchor className="w-3.5 h-3.5" />
-                        }
-                      </button>
-                    )}
-                    {c.status === "active" && (
-                      <button
-                        onClick={() => setConfirmRevoke(c.id)}
-                        className="p-1.5 text-slate-500 hover:text-red-400 transition-colors"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
                 </div>
+                {actions(c)}
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <p className="text-[10px] text-slate-600 mb-0.5">User hash</p>
-                    <HashDisplay hash={c.user_identifier_hash} />
+                    <p className="text-xs text-slate-600 mb-0.5">User hash</p>
+                    <span className="text-xs text-slate-500">#{c.id}</span> <HashDisplay hash={c.user_identifier_hash} />
                   </div>
                   <div>
-                    <p className="text-[10px] text-slate-600 mb-0.5">Granted</p>
+                    <p className="text-xs text-slate-600 mb-0.5">Granted</p>
                     <p className="text-xs text-slate-400">{new Date(c.granted_at).toLocaleDateString("en-IN")}</p>
                   </div>
                   {c.document_name && (
                     <div className="col-span-2">
-                      <p className="text-[10px] text-slate-600 mb-0.5">Document</p>
+                      <p className="text-xs text-slate-600 mb-0.5">Document</p>
                       <span className="inline-flex items-center gap-1 text-xs text-indigo-400" title={`SHA-256: ${c.document_hash}`}>
                         <Paperclip className="w-3 h-3" />
                         {c.document_name}
@@ -424,13 +384,13 @@ export default function ConsentPage() {
 
                 {c.is_anchored && c.txn_id && (
                   <a
-                    href={`https://lora.algokit.io/testnet/transaction/${c.txn_id}`}
+                    title={c.txn_id} href={`https://lora.algokit.io/testnet/transaction/${c.txn_id}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="flex items-center justify-center gap-2 w-full px-3 py-2 border border-emerald-500/20 hover:border-emerald-500/40 text-emerald-400 hover:text-emerald-300 rounded-xl text-xs transition-all duration-200 hover:shadow-[0_0_10px_rgba(16,185,129,0.1)]"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
-                    View on Lora Explorer
+                    {c.txn_id.slice(0,7)}…{c.txn_id.slice(-5)} · Lora
                   </a>
                 )}
               </div>
