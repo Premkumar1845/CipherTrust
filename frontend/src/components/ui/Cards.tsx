@@ -31,7 +31,7 @@ export function StatCard({ label, value, sub, accent = "indigo", icon }: StatCar
 
       <div className="flex items-start justify-between">
         <div>
-          <p className="text-[11px] font-medium text-slate-500 uppercase tracking-wider mb-2">{label}</p>
+          <p className="text-xs font-medium text-slate-500 uppercase tracking-wider mb-2">{label}</p>
           <p className={clsx("text-3xl font-display font-bold tracking-tight", cfg.text)}>{value}</p>
           {sub && <p className="text-xs text-slate-600 mt-1.5">{sub}</p>}
         </div>
@@ -70,7 +70,7 @@ interface BadgeProps {
 export function StatusBadge({ status, label }: BadgeProps) {
   const styles = statusStyles[status] ?? "bg-slate-500/10 text-slate-400 border-slate-500/20";
   return (
-    <span className={clsx("inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-medium border", styles)}>
+    <span className={clsx("inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-medium border", styles)}>
       {label || status.replace(/_/g, " ")}
     </span>
   );
@@ -94,7 +94,7 @@ export function HashDisplay({ hash, label }: { hash?: string | null; label?: str
   if (!hash) return <span className="text-slate-600 text-xs">—</span>;
   return (
     <div>
-      {label && <p className="text-[10px] text-slate-500 mb-0.5">{label}</p>}
+      {label && <p className="text-xs text-slate-500 mb-0.5">{label}</p>}
       <span className="font-mono text-xs text-indigo-300 bg-indigo-500/[0.06] px-2.5 py-1 rounded-lg border border-indigo-500/10">
         {hash.slice(0, 8)}…{hash.slice(-6)}
       </span>
