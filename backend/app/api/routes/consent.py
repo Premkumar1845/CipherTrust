@@ -1,25 +1,43 @@
 """
 CipherTrust — Consent Routes
 """
+import base64
 import hashlib
+from fastapi.concurrency import run_in_threadpool
 import json
 from datetime import datetime, timezone
 from typing import Optional
 
 import structlog
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.blockchain.algorand_client import algorand
+from app.blockchain.wallet import verify_anchor
 from app.core.database import get_db
-from app.models.user import ConsentRecord, Organization, ZKProof
+from app.models.user import ConsentRecord, ConsentType, Organization
 from app.schemas.schemas import ConsentResponse
-from app.services.zk_service import zk_service
+
+from app.core.security import require_owner
+from app.services.consent_evidence import complete_consent, expire_linked_certificate
 
 log = structlog.get_logger()
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(require_owner)])
+
+
+ANCHOR_RECEIVER = "PWW7ASSQVVHMMVLB4ZTCT47XAWQWSF6KU74TVEXKC3J37LC2NWNNSPFK3I"
+ANCHOR_AMOUNT = 1_000_000
+
+
+def anchor_note(consent: ConsentRecord) -> bytes:
+    return json.dumps({
+        "app": "ciphertrust-consent",
+        "hash": consent.consent_hash,
+        "org_id": consent.organization_id,
+        "type": consent.consent_type,
+    }).encode()
 
 
 def _hash_consent(org_id: int, user_hash: str, consent_type: str, granted_at: datetime) -> str:
@@ -36,7 +54,7 @@ def _hash_consent(org_id: int, user_hash: str, consent_type: str, granted_at: da
 async def create_consent(
     org_id: int,
     user_identifier: str = Form(...),
-    consent_type: str = Form(...),
+    consent_type: ConsentType = Form(...),
     purpose: str = Form(...),
     expires_at: Optional[str] = Form(None),
     document: Optional[UploadFile] = File(None),
@@ -59,8 +77,12 @@ async def create_consent(
     if expires_at:
         try:
             parsed_expires = datetime.fromisoformat(expires_at)
-        except ValueError:
-            pass
+            if parsed_expires.tzinfo is None:
+                parsed_expires = parsed_expires.replace(tzinfo=timezone.utc)
+            if parsed_expires <= granted_at:
+                raise HTTPException(422, "Choose an expiry in the future.")
+        except ValueError as exc:
+            raise HTTPException(422, "Choose a valid expiry.") from exc
 
     # Process optional document
     doc_name = None
@@ -97,7 +119,16 @@ async def list_consents(org_id: int, db: AsyncSession = Depends(get_db)):
     result = await db.execute(
         select(ConsentRecord).where(ConsentRecord.organization_id == org_id)
     )
-    return result.scalars().all()
+    records = result.scalars().all()
+    now = datetime.now(timezone.utc)
+    output = []
+    for record in records:
+        response = ConsentResponse.model_validate(record)
+        if (record.status == "active" and record.expires_at
+                and record.expires_at.replace(tzinfo=timezone.utc) <= now):
+            response.status = "expired"
+        output.append(response)
+    return output
 
 
 @router.post("/{org_id}/records/{consent_id}/anchor", response_model=ConsentResponse)
@@ -123,11 +154,9 @@ async def anchor_consent(
 
     try:
         txn_id = algorand.log_consent(consent.consent_hash, org_id, consent.consent_type)
-        consent.txn_id = txn_id
-        consent.is_anchored = True
-        await db.flush()
-        await db.refresh(consent)
-        return consent
+        return await complete_consent(db, consent, txn_id)
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Anchoring failed: {str(e)}")
 
@@ -158,20 +187,15 @@ async def build_anchor_txn(
     if not consent.consent_hash:
         raise HTTPException(status_code=400, detail="Consent hash not computed")
 
+    if consent.status != "active":
+        raise HTTPException(409, "Consent is no longer active")
     try:
-        import base64
-        params = algorand.get_params()
-        note = json.dumps({
-            "app": "ciphertrust-consent",
-            "hash": consent.consent_hash,
-            "org_id": org_id,
-            "type": consent.consent_type,
-        }).encode()
-
+        params = await run_in_threadpool(algorand.get_params)
+        note = anchor_note(consent)
         return {
             "note": base64.b64encode(note).decode(),
-            "receiver": "PWW7ASSQVVHMMVLB4ZTCT47XAWQWSF6KU74TVEXKC3J37LC2NWNNSPFK3I",
-            "amount": 1_000_000,
+            "receiver": ANCHOR_RECEIVER,
+            "amount": ANCHOR_AMOUNT,
             "consent_hash": consent.consent_hash,
             "first_round": params.first,
             "last_round": params.last,
@@ -186,7 +210,8 @@ async def build_anchor_txn(
 # ─── Record signed transaction after Pera Wallet approval ─────────────────────
 
 class ConfirmAnchorRequest(BaseModel):
-    txn_id: str
+    self_payment: bool = False
+    txn_id: str = Field(pattern=r"^[A-Z2-7]{52}$")
 
 
 @router.post("/{org_id}/records/{consent_id}/confirm-anchor", response_model=ConsentResponse)
@@ -210,65 +235,58 @@ async def confirm_anchor(
     if not consent:
         raise HTTPException(status_code=404, detail="Consent record not found")
     if consent.is_anchored:
-        raise HTTPException(status_code=400, detail="Consent already anchored on-chain")
+        if consent.txn_id != payload.txn_id:
+            raise HTTPException(409, "This consent already has a different transaction.")
+        return await complete_consent(db, consent, payload.txn_id)
 
-    consent.txn_id = payload.txn_id
-    consent.is_anchored = True
-    await db.flush()
-    await db.refresh(consent)
-    log.info("consent_anchored_via_wallet", consent_id=consent_id, txn_id=payload.txn_id)
-
-    # ── Auto-generate ZK proof for this consent record ────────────────────────
-    try:
-        proof = ZKProof(
-            organization_id=org_id,
-            proof_type="consent_compliance",
-            status="generating",
-            circuit_version=zk_service.CIRCUIT_VERSION,
-        )
-        db.add(proof)
-        await db.flush()
-
-        consent_dicts = [{
-            "id": consent.id,
-            "consent_hash": consent.consent_hash,
-            "consent_type": consent.consent_type.value if hasattr(consent.consent_type, "value") else consent.consent_type,
-            "granted_at": consent.granted_at.timestamp() if consent.granted_at else 0,
-            "status": consent.status.value if hasattr(consent.status, "value") else consent.status,
-        }]
-
-        proof_result = zk_service.generate_proof(org_id, consent_dicts)
-        proof.public_inputs = proof_result["public_inputs"]
-        proof.proof_data = proof_result["proof"]
-        proof.proof_hash = proof_result["proof_hash"]
-        proof.status = "generated"
-
-        # Auto-submit on-chain
-        is_valid = zk_service.verify_proof(
-            {"proof": proof.proof_data, "proof_hash": proof.proof_hash, "is_mock": True},
-            proof.public_inputs or {},
-        )
-        proof.verification_result = is_valid
-        proof.verified_at = datetime.now(timezone.utc)
-
+    if consent.status != "active":
+        raise HTTPException(409, "Consent is no longer active")
+    if payload.self_payment:
+        await verify_anchor(db, org_id, "consent", consent_id, payload.txn_id)
+    else:
+        org = await db.get(Organization, org_id)
         try:
-            txn_id_proof = algorand.submit_proof(
-                proof_hash=proof.proof_hash,
-                org_id=org_id,
-                compliance_type=proof.proof_type,
-                verification_result=is_valid,
-            )
-            proof.txn_id = txn_id_proof
-            proof.status = "verified" if is_valid else "failed"
-        except Exception:
-            proof.status = "generated"  # on-chain submission failed, keep as generated
+            response = await run_in_threadpool(algorand.get_transaction, payload.txn_id)
+        except Exception as exc:
+            raise HTTPException(503, "Waiting for TestNet indexing. Retry confirmation without paying again.") from exc
+        txn = response.get("transaction") or {}
+        payment = txn.get("payment-transaction") or {}
+        if not (
+            txn.get("id") == payload.txn_id and txn.get("confirmed-round")
+            and txn.get("tx-type") == "pay"
+            and payment.get("receiver") == ANCHOR_RECEIVER
+            and payment.get("amount") == ANCHOR_AMOUNT
+            and txn.get("note") == base64.b64encode(anchor_note(consent)).decode()
+            and txn.get("sender") and org
+            and (not org.wallet_address or org.wallet_address == txn["sender"])
+        ):
+            raise HTTPException(422, "Transaction does not match this consent payment")
+    return await complete_consent(db, consent, payload.txn_id)
 
-        await db.flush()
-        log.info("auto_zk_proof_created", consent_id=consent_id, proof_id=proof.id, status=proof.status)
-    except Exception as e:
-        log.warning("auto_zk_proof_failed", consent_id=consent_id, error=str(e))
 
-    return consent
+@router.post("/{org_id}/records/{consent_id}/evidence", response_model=ConsentResponse)
+async def complete_historical_consent(org_id: int, consent_id: int, db: AsyncSession = Depends(get_db)):
+    """Reuse a stored anchor for an older record. No wallet request."""
+    record = await db.scalar(select(ConsentRecord).where(
+        ConsentRecord.organization_id == org_id, ConsentRecord.id == consent_id,
+    ))
+    if not record:
+        raise HTTPException(404, "Consent record not found")
+    if not record.is_anchored or not record.txn_id or not record.consent_hash:
+        raise HTTPException(409, "Sign this consent before creating evidence.")
+    return await complete_consent(db, record, record.txn_id)
+
+
+@router.delete("/{org_id}/records/{consent_id}/permanent", status_code=204)
+async def delete_consent(org_id: int, consent_id: int, db: AsyncSession = Depends(get_db)):
+    record = await db.scalar(select(ConsentRecord).where(
+        ConsentRecord.organization_id == org_id, ConsentRecord.id == consent_id,
+    ).with_for_update())
+    if not record:
+        raise HTTPException(404, "Consent record not found")
+    await expire_linked_certificate(db, record)
+    await db.delete(record)
+    await db.flush()
 
 
 @router.delete("/{org_id}/records/{consent_id}", response_model=ConsentResponse)
@@ -287,6 +305,7 @@ async def revoke_consent(
     if not consent:
         raise HTTPException(status_code=404, detail="Consent record not found")
 
+    await expire_linked_certificate(db, consent)
     consent.status = "revoked"
     consent.revoked_at = datetime.now(timezone.utc)
     await db.flush()
