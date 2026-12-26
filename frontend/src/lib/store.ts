@@ -28,16 +28,16 @@ interface AppState {
 
 export const useStore = create<AppState>((set) => ({
   // Auth
-  token: typeof window !== "undefined" ? localStorage.getItem("ct_token") : null,
+  token: typeof window !== "undefined" ? sessionStorage.getItem("ct_token") : null,
   userId: null,
   userRole: null,
   setAuth: (token, userId, role) => {
-    if (typeof window !== "undefined") localStorage.setItem("ct_token", token);
-    set({ token, userId, userRole: role });
+    if (typeof window !== "undefined") sessionStorage.setItem("ct_token", token);
+    set({ token, userId, userRole: role, activeOrg: null });
   },
   logout: () => {
-    if (typeof window !== "undefined") localStorage.removeItem("ct_token");
-    set({ token: null, userId: null, userRole: null, activeOrg: null });
+    if (typeof window !== "undefined") sessionStorage.removeItem("ct_token");
+    set({ token: null, userId: null, userRole: null, walletAddress: null, activeOrg: null });
   },
 
   // Active org
