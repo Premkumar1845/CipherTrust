@@ -10,9 +10,9 @@ from app.core.security import (
     hash_password, verify_password,
     create_access_token, get_current_user,
 )
-from app.models.user import User
+from app.models.user import User, Organization
 from app.schemas.schemas import (
-    UserRegisterRequest, UserLoginRequest, TokenResponse, UserResponse,
+    UserRegisterRequest, UserLoginRequest, TokenResponse, UserResponse, OrgResponse,
 )
 
 router = APIRouter()
@@ -61,24 +61,16 @@ async def login(payload: UserLoginRequest, db: AsyncSession = Depends(get_db)):
 
 # ─── Profile ──────────────────────────────────────────────────────────────────
 
-@router.get("/me", response_model=UserResponse)
-async def me(current_user: User = Depends(get_current_user)):
-    return current_user
+class SessionResponse(UserResponse):
+    organization: OrgResponse | None = None
 
 
-@router.patch("/me/org/{org_id}", response_model=UserResponse)
-async def assign_org(
-    org_id: int,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    """Assign the current user to an organisation."""
-    from app.models.user import Organization
-    result = await db.execute(select(Organization).where(Organization.id == org_id))
-    org = result.scalar_one_or_none()
-    if not org:
-        raise HTTPException(status_code=404, detail="Organisation not found")
-    current_user.organization_id = org_id
-    await db.flush()
-    await db.refresh(current_user)
-    return current_user
+@router.get("/me", response_model=SessionResponse)
+async def me(current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    session = SessionResponse(**UserResponse.model_validate(current_user).model_dump())
+    if session.role == "org_admin" and session.organization_id:
+        org = await db.get(Organization, session.organization_id)
+        if not org:
+            raise HTTPException(status_code=404, detail="Organization not found")
+        session.organization = OrgResponse.model_validate(org)
+    return session
