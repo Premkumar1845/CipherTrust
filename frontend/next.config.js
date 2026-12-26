@@ -1,8 +1,11 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  typescript: { ignoreBuildErrors: true },
   eslint: { ignoreDuringBuilds: true },
+  webpack(config) {
+    if (process.env.UV_THREADPOOL_SIZE === "1") config.parallelism = 1;
+    return config;
+  },
   compress: true,
   poweredByHeader: false,
   compiler: {
@@ -10,6 +13,7 @@ const nextConfig = {
   },
   experimental: {
     optimizeCss: false,
+    ...(process.env.UV_THREADPOOL_SIZE === "1" ? { cpus: 1 } : {}),
   },
   env: {
     NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000",
