@@ -57,7 +57,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={ctx}>
       {children}
       {/* Toast stack */}
-      <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 max-w-sm w-full pointer-events-none">
+      <div aria-live="polite" className="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 max-w-sm w-full pointer-events-none">
         {toasts.map((t) => (
           <div
             key={t.id}
@@ -69,7 +69,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             {ICONS[t.type]}
             <p className="text-sm text-slate-300 flex-1 leading-snug">{t.message}</p>
             <button
-              onClick={() => remove(t.id)}
+              aria-label="Dismiss message" onClick={() => remove(t.id)}
               className="text-slate-500 hover:text-slate-300 flex-shrink-0 mt-0.5"
             >
               <X className="w-3.5 h-3.5" />
