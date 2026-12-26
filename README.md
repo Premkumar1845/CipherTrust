@@ -314,6 +314,23 @@ ciphertrust/
 
 ## Quick Start
 
+### Local workspace and Pera signing
+
+On Windows, run `start-local.cmd` after installing frontend dependencies and setting up the backend virtual environment. Restart both servers after updating the application.
+
+1. Sign in or create an organisation administrator account. Reviewers use provisioned accounts.
+2. Open Overview and select **Connect Pera**. Use a dedicated TestNet account with enough balance for fees. [Get TestNet ALGO](https://lora.algokit.io/testnet/fund).
+3. Select **Sign registration**. Check that the recipient is your own account, the amount is zero and the fee is 0.001 TestNet ALGO. Approve in Pera.
+4. Choose **Save & sign once**, or save a draft and choose **Sign** later. Confirmation creates a local demo proof and certificate that both reference the signed consent transaction. Neither requires a separate wallet approval.
+   For an older active consent that already has a transaction ID, choose **Create evidence**. This preserves historical transactions and creates the linked records once. Deleting or revoking consent expires its linked certificate and retains proof history. Deleting a certificate keeps its proof and consent. Local deletion cannot remove a TestNet transaction.
+5. If indexing is delayed, keep the tab open and retry the same action. The tab retains the submitted transaction ID until confirmation.
+
+With app IDs set to zero, this workflow records TestNet notes. No recovery phrase is needed. Never paste a Pera recovery phrase into the website. Contract deployment uses a separate configuration. The demo does not establish legal compliance.
+
+### Design and navigation
+
+Keep the workspace minimal and task-oriented. Use the queue to show the next action, keep the brand mark non-navigating, and preserve the current route across authentication when the role allows it. Offer draft saving and use one consent signature for the linked evidence. Use the blue and paper palette, visible keyboard focus and reduced-motion support in new screens.
+
 ### Prerequisites
 
 | Tool | Version | Purpose |
@@ -335,10 +352,10 @@ cp .env.example .env
 ### 2. Start with Docker Compose
 
 ```bash
-docker compose up -d
+docker compose up -d --build --wait
 ```
 
-This launches 4 services:
+Start Docker Desktop with Linux containers first. Use a unique local SECRET_KEY in the project .env. The backend health check tests database access before the frontend starts. The four services bind to localhost.
 
 | Service | Port | URL |
 |---------|------|-----|
@@ -351,7 +368,7 @@ This launches 4 services:
 
 - **Frontend:** [http://localhost:3000](http://localhost:3000)
 - **API Docs:** [http://localhost:8000/docs](http://localhost:8000/docs) (interactive Swagger)
-- **Demo credentials:**
+- **Demo credentials** are available only after running `docker compose exec backend python seed.py` once on a fresh, isolated demo database. Skip seeding for real accounts. The Docker database is separate from the Windows SQLite database.
   - Admin: `admin@acmecorp.in` / `password123`
   - Regulator: `regulator@dpdpa.gov.in` / `password123`
 
@@ -392,9 +409,11 @@ Update `.env` with the returned App IDs.
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `POST` | `/orgs/` | Create a new organisation |
-| `GET` | `/orgs/` | List all organisations |
+| `GET` | `/orgs/` | List the current organisation or the review directory |
 | `GET` | `/orgs/{id}` | Get organisation details |
-| `POST` | `/orgs/{id}/register-onchain` | Register DID on Algorand |
+| `POST` | `/orgs/{id}/register-onchain` | Confirm the signed identity note in TestNet mode |
+| `GET` | `/orgs/{id}/signing` | Check network and signer configuration |
+| `POST` | `/orgs/{id}/wallet-note` | Prepare an organisation-scoped TestNet note |
 
 ### Consent Records
 | Method | Endpoint | Description |
@@ -402,7 +421,10 @@ Update `.env` with the returned App IDs.
 | `POST` | `/consent/{orgId}/records` | Create consent record (auto-hashed, supports doc upload) |
 | `GET` | `/consent/{orgId}/records` | List all consent records |
 | `POST` | `/consent/{orgId}/records/{id}/build-anchor-txn` | Build unsigned anchor transaction for Pera Wallet |
-| `POST` | `/consent/{orgId}/records/{id}/confirm-anchor` | Confirm signed anchor + auto-generate ZK proof |
+| `POST` | `/consent/{orgId}/records/{id}/confirm-anchor` | Confirm the anchor and create linked demo evidence |
+| `POST` | `/consent/{orgId}/records/{id}/evidence` | Complete an older anchored consent |
+| `DELETE` | `/consent/{orgId}/records/{id}/permanent` | Delete a local consent, preserving proofs |
+| `DELETE` | `/compliance/{orgId}/certificates/{certId}` | Delete a local certificate |
 | `DELETE` | `/consent/{orgId}/records/{id}` | Revoke consent (irreversible) |
 
 ### ZK Proofs
