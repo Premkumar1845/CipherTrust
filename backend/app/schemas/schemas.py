@@ -3,7 +3,7 @@ CipherTrust — Pydantic Schemas (request/response validation)
 """
 
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Literal, Any, Dict, List, Optional
 
 from pydantic import BaseModel, EmailStr, Field
 
@@ -14,7 +14,7 @@ class UserRegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8)
     full_name: str = Field(min_length=2)
-    role: str = "org_admin"
+    role: Literal["org_admin"] = "org_admin"
 
 
 class UserLoginRequest(BaseModel):
@@ -50,7 +50,7 @@ class OrgCreateRequest(BaseModel):
 
 class OrgRegisterOnchainRequest(BaseModel):
     wallet_address: str
-    signed_txn: Optional[str] = None  # base64 signed transaction from Pera Wallet
+    wallet_txid: Optional[str] = Field(default=None, pattern=r"^[A-Z2-7]{52}$")
 
 
 class OrgResponse(BaseModel):
