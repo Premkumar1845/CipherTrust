@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import { Search, CheckCircle2, XCircle, Shield, ExternalLink, Loader2 } from "lucide-react";
 import { complianceApi } from "@/lib/api";
@@ -14,7 +14,19 @@ function VerifyContent() {
   const [orgSummary, setOrgSummary] = useState<any>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<"txn" | "org">("org");
+  const [tab, setTab] = useState<"txn" | "org">(txnId ? "txn" : "org");
+
+  useEffect(() => {
+    const id = params.get("org");
+    if (!id || !/^[1-9][0-9]*$/.test(id)) return;
+    let active = true;
+    setLoading(true);
+    complianceApi.summary(Number(id))
+      .then(res => { if (active) setOrgSummary(res.data); })
+      .catch(()=>{ if (active) setError("Unable to load this organisation."); })
+      .finally(()=>{ if (active) setLoading(false); });
+    return () => { active=false; };
+  }, [params]);
 
   const handleVerifyTxn = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -49,11 +61,11 @@ function VerifyContent() {
   };
 
   return (
-    <div className="px-4 sm:px-6 lg:px-8 py-6 sm:py-8 animate-fade-in max-w-2xl">
+    <div className="animate-fade-in">
       <div className="mb-8">
-        <h1 className="text-2xl font-display font-bold text-white mb-1">Verify Compliance</h1>
+        <h1 className="text-2xl font-display font-bold text-white mb-1">Review evidence</h1>
         <p className="text-sm text-slate-400">
-          Cryptographically verify an organisation's compliance status using on-chain proof records.
+          Review a demo summary or look up a confirmed TestNet transaction.
         </p>
       </div>
 
@@ -62,7 +74,7 @@ function VerifyContent() {
         {(["org", "txn"] as const).map((t) => (
           <button
             key={t}
-            onClick={() => setTab(t)}
+            disabled={loading} onClick={() => {setTab(t);setError("");setResult(null);setOrgSummary(null);}}
             className={`px-4 py-2 rounded-lg text-sm font-display font-semibold transition-all ${tab === t
               ? "bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-lg shadow-indigo-500/20"
               : "text-slate-400 hover:text-white"
@@ -75,13 +87,13 @@ function VerifyContent() {
 
       {/* Org verification */}
       {tab === "org" && (
-        <form onSubmit={handleVerifyOrg} className="flex gap-2 mb-6">
+        <form onSubmit={handleVerifyOrg} className="flex flex-col sm:flex-row gap-2 mb-6">
           <input
-            type="number"
+            type="number" min="1" aria-label="Organisation ID"
             value={orgId}
             onChange={(e) => setOrgId(e.target.value)}
             placeholder="Organisation ID"
-            className="input-field flex-1"
+            className="input-field sm:flex-1"
           />
           <button
             type="submit"
@@ -96,13 +108,13 @@ function VerifyContent() {
 
       {/* Txn verification */}
       {tab === "txn" && (
-        <form onSubmit={handleVerifyTxn} className="flex gap-2 mb-6">
+        <form onSubmit={handleVerifyTxn} className="flex flex-col sm:flex-row gap-2 mb-6">
           <input
             type="text"
             value={txnId}
             onChange={(e) => setTxnId(e.target.value)}
-            placeholder="Algorand transaction ID"
-            className="input-field flex-1 font-mono"
+            aria-label="Algorand transaction ID" placeholder="Algorand transaction ID"
+            className="input-field sm:flex-1 font-mono"
           />
           <button
             type="submit"
@@ -146,7 +158,7 @@ function VerifyContent() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4 mb-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
             {[
               { label: "Active consents", value: orgSummary.active_consents },
               { label: "Verified ZK proofs", value: orgSummary.verified_proofs },
@@ -197,12 +209,17 @@ function VerifyContent() {
               <CheckCircle2 className="w-5 h-5 text-emerald-400" />
             </div>
             <div>
-              <p className="font-medium text-white">Transaction verified</p>
+              <p className="font-medium text-white">Transaction confirmed</p>
               <p className="text-xs text-emerald-400">Found on Algorand {result.block ? `at block ${result.block}` : ""}</p>
             </div>
           </div>
           <div className="space-y-2">
             <HashDisplay hash={result.txn_id} label="Transaction ID" />
+            <p className="text-sm text-slate-500">
+              {result.proof_id
+                ? `Organisation #${result.organization_id} · Demo proof #${result.proof_id} · ${result.proof_status}`
+                : "No matching proof in your workspace. This lookup confirms the transaction only."}
+            </p>
             {result.timestamp && (
               <div>
                 <p className="text-xs text-slate-500">Timestamp</p>
