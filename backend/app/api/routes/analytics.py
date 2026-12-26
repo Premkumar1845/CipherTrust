@@ -9,7 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.services.analytics_service import analytics_service
 
-router = APIRouter()
+from app.core.security import require_owner
+
+router = APIRouter(dependencies=[Depends(require_owner)])
 
 
 @router.get("/{org_id}/score")
