@@ -22,6 +22,13 @@ export function Workspace({children,mode}:{children:React.ReactNode;mode:"org"|"
       return;
     }
     setFailed(false);
+    // Only a fresh, in-memory sign-in has organization data. Reloads still verify /me.
+    const session = useStore.getState();
+    if (session.token === token && Date.now() - session.signedInAt < 10000 &&
+        (session.userRole === "org_admin") === (mode === "org")) {
+      setReady(token);
+      return;
+    }
     let cancelled = false;
     async function restore() {
       const {data:user} = await readOnce("/auth/me");
