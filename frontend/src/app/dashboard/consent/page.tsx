@@ -21,7 +21,7 @@ const CONSENT_TYPES = [
 export default function ConsentPage() {
   const { activeOrg } = useStore();
   const { walletAddress, isConnecting } = usePeraWallet();
-  const canSign = !!walletAddress && activeOrg?.wallet_address === walletAddress && !isConnecting;
+  const canSign = !!walletAddress && activeOrg?.is_registered_onchain && !isConnecting;
   const [linked,setLinked] = useState<Set<string>>(new Set());
   const [removeId,setRemoveId] = useState<number|null>(null);
   const [saving,setSaving] = useState(false);
@@ -193,7 +193,7 @@ export default function ConsentPage() {
       {showForm && (
         <div className="glass gradient-border p-4 sm:p-6 mb-6 animate-slide-up">
           <h3 className="text-sm font-display font-semibold text-white mb-2">New consent record</h3>
-          <p className="text-xs text-slate-500 mb-4">{canSign ? "Signing publishes the consent hash on TestNet. The network fee is 0.001 ALGO." : "Save now and sign later, or connect your registered Pera account to sign immediately."}</p>
+          <p className="text-xs text-slate-500 mb-4">{canSign ? "Signing publishes the consent hash on TestNet. The network fee is 0.001 ALGO." : !activeOrg?.is_registered_onchain ? "Save now and register your organisation before signing." : "Save now and sign later, or connect any Pera account to sign immediately."}</p>
           <form onSubmit={handleCreate} className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label htmlFor="userId" className="input-label">User identifier</label>
