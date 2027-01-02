@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 import structlog
+from algosdk.encoding import is_valid_address
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -257,8 +258,8 @@ async def confirm_anchor(
             and payment.get("receiver") == ANCHOR_RECEIVER
             and payment.get("amount") == ANCHOR_AMOUNT
             and txn.get("note") == base64.b64encode(anchor_note(consent)).decode()
-            and txn.get("sender") and org
-            and (not org.wallet_address or org.wallet_address == txn["sender"])
+            and org and isinstance(txn.get("sender"), str) and is_valid_address(txn["sender"])
+            and not txn.get("rekey-to") and not payment.get("close-remainder-to")
         ):
             raise HTTPException(422, "Transaction does not match this consent payment")
     return await complete_consent(db, consent, payload.txn_id)
