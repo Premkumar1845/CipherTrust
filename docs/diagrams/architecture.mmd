@@ -1,0 +1,27 @@
+flowchart TB
+    subgraph Web["Vercel · Next.js frontend"]
+        UI["Administrator dashboard / Reviewer portal"]
+        Client["Browser API client"]
+        Wallet["Pera Wallet connector"]
+        UI --> Client
+        UI --> Wallet
+    end
+    subgraph Service["Vercel · FastAPI"]
+        Access["JWT and organisation checks"]
+        Records["Consent and evidence service"]
+        Verify["Transaction verification"]
+        Access --> Records
+        Records --> Verify
+    end
+    Client -->|HTTPS| Access
+    Records -->|SQLAlchemy| DB[("Neon PostgreSQL")]
+    Wallet <-->|Approval| Phone["Pera Wallet"]
+    Wallet -->|Signed payment| Node["Algorand TestNet"]
+    Verify -->|Look up transaction ID| Indexer["TestNet indexer"]
+    Node -->|Confirmed blocks| Indexer
+    classDef web fill:#edf3ff,stroke:#4770dc,color:#173d9d
+    classDef api fill:#ffffff,stroke:#8498ba,color:#162d53
+    classDef external fill:#ebfaf5,stroke:#33937a,color:#0f5d49
+    class UI,Client,Wallet web
+    class Access,Records,Verify api
+    class Phone,Node,Indexer,DB external
