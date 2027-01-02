@@ -348,6 +348,7 @@ async def test_reviewer_access(client):
 
 @pytest.mark.asyncio
 async def test_wallet_confirmation(client, monkeypatch):
+    from algosdk.encoding import encode_address
     from app.api.routes.consent import ANCHOR_RECEIVER, ANCHOR_AMOUNT, algorand
     from types import SimpleNamespace
     token = await register_and_login(client)
@@ -364,7 +365,7 @@ async def test_wallet_confirmation(client, monkeypatch):
     params = (await client.post(url + "/build-anchor-txn", headers=headers)).json()
     payment = {"receiver": ANCHOR_RECEIVER, "amount": ANCHOR_AMOUNT}
     txn = {"id": "A" * 52, "tx-type": "pay", "payment-transaction": payment,
-           "confirmed-round": 11, "sender": "test-account", "note": params["note"]}
+           "confirmed-round": 11, "sender": encode_address(bytes(range(32))), "note": params["note"]}
     monkeypatch.setattr(algorand, "get_transaction", lambda txid: {"transaction": txn})
     monkeypatch.setattr(algorand, "submit_proof", lambda **kw: "test-proof")
     result = await client.post(url + "/confirm-anchor", headers=headers, json={"txn_id": txn["id"]})
@@ -385,7 +386,8 @@ async def test_wallet_confirmation(client, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_pera_only_workflow(client, monkeypatch):
+@pytest.mark.parametrize("switch_wallet", [False, True])
+async def test_pera_only_workflow(client, monkeypatch, switch_wallet):
     from algosdk.encoding import encode_address
     from app.blockchain.algorand_client import algorand
     from app.core.config import settings
@@ -414,8 +416,14 @@ async def test_pera_only_workflow(client, monkeypatch):
         return txid
 
     registration = {"wallet_address": wallet, "wallet_txid": await anchor("identity", oid)}
+    second = encode_address(bytes(range(1, 33)))
+    mismatch = await client.post(f"{root}/orgs/{oid}/register-onchain",
+                                 json={**registration, "wallet_address": second})
+    assert mismatch.status_code == 422
     res = await client.post(f"{root}/orgs/{oid}/register-onchain", json=registration)
     assert res.status_code == 200 and res.json()["wallet_address"] == wallet
+    if switch_wallet:
+        wallet = second
     record = await client.post(f"{root}/consent/{oid}/records", data={
         "consent_type": "marketing", "purpose": "Monthly newsletter", "user_identifier": "subscriber"
     })
@@ -423,6 +431,14 @@ async def test_pera_only_workflow(client, monkeypatch):
     url = f"{root}/consent/{oid}/records/{cid}"
     txid = await anchor("consent", cid)
     payload = {"txn_id": txid, "self_payment": True}
+    if switch_wallet:
+        txn = ledger[txid]["transaction"]
+        original = registration["wallet_address"]
+        txn["payment-transaction"]["receiver"] = original
+        assert (await client.post(url + "/confirm-anchor", json=payload)).status_code == 422
+        txn["sender"] = original
+        assert (await client.post(url + "/confirm-anchor", json=payload)).status_code == 422
+        txn["sender"] = txn["payment-transaction"]["receiver"] = second
     from app.services.zk_service import zk_service
     with monkeypatch.context() as fault:
         fault.setattr(zk_service, "verify_proof", lambda *args: False)
@@ -433,6 +449,7 @@ async def test_pera_only_workflow(client, monkeypatch):
         res = await client.post(url + "/confirm-anchor", json=payload)
         assert res.status_code == 200 and res.json()["txn_id"] == txid, res.text
     assert len(ledger) == 2  # Registration and one consent only
+    assert (await client.get(f"{root}/orgs/{oid}")).json()["wallet_address"] == registration["wallet_address"]
     assert (await client.post(url + "/evidence")).status_code == 200
     proofs = (await client.get(f"{root}/proofs/{oid}")).json()
     cert_url = f"{root}/compliance/{oid}/certificates"
@@ -454,6 +471,7 @@ async def test_pera_only_workflow(client, monkeypatch):
 
     other = await register_and_login(client, "another@example.com")
     headers = {"Authorization": f"Bearer {other}"}
+    assert (await client.post(url + "/confirm-anchor", headers=headers, json=payload)).status_code == 403
     assert (await client.delete(cert, headers=headers)).status_code == 403
     assert (await client.delete(url + "/permanent", headers=headers)).status_code == 403
     assert (await client.delete(url + "/permanent")).status_code == 204
