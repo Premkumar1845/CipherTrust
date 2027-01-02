@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     # Database — Railway sets DATABASE_URL or DATABASE_PRIVATE_URL
     DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/ciphertrust"
     DATABASE_PRIVATE_URL: str = ""
+    AUTO_CREATE_TABLES: bool = True
 
     @property
     def async_database_url(self) -> str:
