@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   description:
     "Manage consent records and explore compliance workflows on Algorand TestNet.",
   icons: {
-    icon: "/favicon.svg",
+    icon: { url: "/ciphertrust-stack.svg", type: "image/svg+xml", sizes: "any" },
   },
 };
 
