@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Eye, EyeOff, Wallet } from "lucide-react";
 import { authApi, orgApi } from "@/lib/api";
@@ -18,6 +18,13 @@ export function Access({mode}: {mode:"login"|"register"|"connect"|"setup"}) {
   const [error,setError] = useState("");
   const [visible,setVisible] = useState(false);
   const register = mode === "register", setup = mode === "setup";
+  const warmed = useRef(false);
+  function prepareLogin() {
+    if (setup || warmed.current) return;
+    warmed.current = true;
+    router.prefetch("/dashboard");
+    void authApi.warm();
+  }
   const title = {login:"Welcome back",register:"Create your account",connect:"Connect Pera Wallet",setup:"Name your organisation"}[mode];
   async function submit(event:React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -36,14 +43,18 @@ export function Access({mode}: {mode:"login"|"register"|"connect"|"setup"}) {
       const response = register
         ? await authApi.register({email:field("email"),password,full_name:field("name")})
         : await authApi.login(field("email"),password);
-      const {access_token,user_id,role} = response.data;
-      useStore.getState().setAuth(access_token,user_id,role);
+      const {access_token,user_id,role,organization} = response.data;
+      useStore.getState().setAuth(access_token,user_id,role,organization);
       const home = role === "org_admin" ? "/dashboard" : "/regulator";
       const next = new URLSearchParams(location.search).get("next");
       const target = next?.startsWith("/") ? new URL(next, location.origin) : null;
       const allowed = target?.origin === location.origin &&
         (target.pathname === home || target.pathname.startsWith(home + "/"));
-      router.replace(allowed && target ? target.pathname + target.search : home);
+      const destination = allowed && target ? target.pathname + target.search : home;
+      if (organization && destination === "/dashboard") {
+        void orgApi.overview(organization.id).catch(() => undefined);
+      }
+      router.replace(destination);
     } catch (e:any) {
       const detail = e.response?.data?.detail;
       setError(typeof detail === "string" ? detail : detail?.[0]?.msg || e.message || "Please try again.");
@@ -59,7 +70,7 @@ export function Access({mode}: {mode:"login"|"register"|"connect"|"setup"}) {
     </div>
     <h1>{title}</h1>
     {mode === "connect" ? <WalletPanel/> : <>
-      <form onSubmit={submit}>
+      <form onSubmit={submit} onFocus={prepareLogin}>
         {setup ? <label>Organisation name<input required name="org" autoComplete="organization" minLength={2} maxLength={255}/></label> : <>
           {register && <label>Full name<input required name="name" autoComplete="name" minLength={2} maxLength={100}/></label>}
           <label>Email address<input required type="email" name="email" autoComplete="email"/></label>
