@@ -1,0 +1,17 @@
+flowchart TD
+    A["Save consent"] --> B{"Already signed?"}
+    B -->|No| C{"Sign now?"}
+    C -->|Later| D["Keep draft"]
+    D -->|Resume| E["Approve in Pera"]
+    C -->|Yes| E
+    E --> F{"TestNet confirmation"}
+    F -->|Pending| G["Retry the same transaction ID"]
+    G --> F
+    F -->|Valid| H["Store the confirmed ID"]
+    B -->|Yes| I["Reuse the saved transaction ID"]
+    I --> J["Create linked evidence"]
+    H --> J
+    J --> K["Proof record"]
+    J --> L["PDF certificate"]
+    style E fill:#edf3ff,stroke:#4770dc,color:#173d9d
+    style J fill:#ebfaf5,stroke:#33937a,color:#0f5d49
