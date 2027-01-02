@@ -6,6 +6,7 @@ import { LogOut, Wallet, ArrowRight } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { usePeraWallet } from "@/lib/usePeraWallet";
 import { Brand } from "./Brand";
+import { ThemeToggle } from "./ThemeToggle";
 
 const organisation = [
   ["/dashboard","Overview"], ["/dashboard/consent","Consents"],
@@ -29,6 +30,7 @@ export function Navigation({mode}:{mode:"org"|"regulator"}) {
         <Wallet size={17}/>{walletAddress ? walletAddress.slice(0,5)+"…"+walletAddress.slice(-4) : isConnecting ? "Connecting…" : "Connect Pera"}
         {walletAddress && <span className="desktop-link">Disconnect</span>}
       </button>}
+      <ThemeToggle/>
       <button className="exit" title="Sign out" aria-label="Sign out" onClick={()=>{
         void disconnect(); logout(); router.replace("/login");
       }}><LogOut size={17}/></button>
@@ -36,7 +38,7 @@ export function Navigation({mode}:{mode:"org"|"regulator"}) {
     <nav className="tabs" aria-label="Workspace">
       {(mode==="org"?organisation:review).map(([href,label])=>
         <Link key={href} href={href} aria-current={path===href?"page":undefined}>{label}</Link>)}
-      <small>TestNet · Demo proofs</small>
+      <small>TestNet</small>
     </nav>
     {error && mode==="org" && <p className="notice" role="alert">{error}</p>}
     {wrong && <p className="notice" role="alert">Disconnect this account and select the registered wallet ending in {org.wallet_address?.slice(-6)}.</p>}
