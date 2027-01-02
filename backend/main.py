@@ -8,7 +8,7 @@ import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import auth, orgs, consent, proofs, compliance, health, analytics
+from app.api.routes import auth, orgs, consent, proofs, compliance, health, analytics, overview
 from app.core.config import settings
 from app.core.database import engine, Base
 from app.core.middleware import RequestLoggingMiddleware
@@ -23,8 +23,9 @@ async def lifespan(app: FastAPI):
     # Startup
     log.info("Starting CipherTrust backend", network=settings.ALGORAND_NETWORK)
     try:
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
+        if settings.AUTO_CREATE_TABLES:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
         log.info("Database initialised")
     except Exception as exc:
         log.error("Database connection failed", error=str(exc))
@@ -65,12 +66,14 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    max_age=7200,
 )
 
 # ─── Routers ──────────────────────────────────────────────────────────────────
 app.include_router(health.router, prefix="/api/v1", tags=["Health"])
 app.include_router(auth.router, prefix="/api/v1/auth", tags=["Auth"])
 app.include_router(orgs.router, prefix="/api/v1/orgs", tags=["Organizations"])
+app.include_router(overview.router, prefix="/api/v1/orgs", tags=["Organizations"])
 app.include_router(consent.router, prefix="/api/v1/consent", tags=["Consent"])
 app.include_router(proofs.router, prefix="/api/v1/proofs", tags=["ZK Proofs"])
 app.include_router(compliance.router, prefix="/api/v1/compliance", tags=["Compliance"])
