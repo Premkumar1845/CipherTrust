@@ -82,7 +82,7 @@ export default function ConsentPage() {
       if (signNow) await handleAnchor(data.id);
       else {
         toast.info("Consent saved. Select Sign when you are ready.");
-        await load();
+        setConsents(items => [data, ...items]);
       }
     } catch (e: any) {
       toast.error(actionError(e));
@@ -139,9 +139,9 @@ export default function ConsentPage() {
   const handleRevoke = async () => {
     if (!orgId || confirmRevoke === null) return;
     try {
-      await consentApi.revoke(orgId, confirmRevoke);
+      const {data} = await consentApi.revoke(orgId, confirmRevoke);
       toast.success("Consent record revoked.");
-      await load();
+      setConsents(items => items.map(item => item.id === data.id ? data : item));
     } catch (e: any) {
       toast.error(e?.response?.data?.detail || "Revocation failed");
     } finally {
