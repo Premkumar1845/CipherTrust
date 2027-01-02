@@ -307,9 +307,18 @@ async def test_workspace_access(client):
     me = await client.get("/api/v1/auth/me", headers=owner)
     assert me.json()["organization_id"] == org["id"]
     assert me.json()["organization"]["id"] == org["id"]
+    login = await client.post("/api/v1/auth/login", json={
+        "email": "test@example.com", "password": "password123"
+    })
+    assert login.json()["organization"] == me.json()["organization"]
+    snapshot = await client.get(f"/api/v1/orgs/{org['id']}/overview", headers=owner)
+    assert snapshot.status_code == 200
+    assert snapshot.json()["records"] == []
+    assert snapshot.json()["proofs"] == []
+    assert snapshot.json()["certificates"] == []
     other_token = await register_and_login(client, "other@example.com")
     other = {"Authorization": f"Bearer {other_token}"}
-    for resource in ("consent/{}/records", "analytics/{}/dashboard", "proofs/{}", "compliance/{}/summary"):
+    for resource in ("orgs/{}/overview", "consent/{}/records", "analytics/{}/dashboard", "proofs/{}", "compliance/{}/summary"):
         url = "/api/v1/" + resource.format(org["id"])
         assert (await client.get(url)).status_code == 401
         assert (await client.get(url, headers=other)).status_code == 403
