@@ -14,7 +14,8 @@ interface AppState {
   token: string | null;
   userId: number | null;
   userRole: string | null;
-  setAuth: (token: string, userId: number, role: string) => void;
+  signedInAt: number;
+  setAuth: (token: string, userId: number, role: string, org?: Org | null) => void;
   logout: () => void;
 
   // Active org
@@ -31,13 +32,14 @@ export const useStore = create<AppState>((set) => ({
   token: typeof window !== "undefined" ? sessionStorage.getItem("ct_token") : null,
   userId: null,
   userRole: null,
-  setAuth: (token, userId, role) => {
+  signedInAt: 0,
+  setAuth: (token, userId, role, org) => {
     if (typeof window !== "undefined") sessionStorage.setItem("ct_token", token);
-    set({ token, userId, userRole: role, activeOrg: null });
+    set({ token, userId, userRole: role, activeOrg: org ?? null, signedInAt: org === undefined ? 0 : Date.now() });
   },
   logout: () => {
     if (typeof window !== "undefined") sessionStorage.removeItem("ct_token");
-    set({ token: null, userId: null, userRole: null, walletAddress: null, activeOrg: null });
+    set({ token: null, userId: null, userRole: null, walletAddress: null, activeOrg: null, signedInAt: 0 });
   },
 
   // Active org
