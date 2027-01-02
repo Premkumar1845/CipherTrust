@@ -7,6 +7,7 @@ import { useStore } from "@/lib/store";
 import { usePeraWallet } from "@/lib/usePeraWallet";
 import { Brand } from "./Brand";
 import { ThemeToggle } from "./ThemeToggle";
+import { analyticsApi, orgApi } from "@/lib/api";
 
 const organisation = [
   ["/dashboard","Overview"], ["/dashboard/consent","Consents"],
@@ -19,6 +20,11 @@ export function Navigation({mode}:{mode:"org"|"regulator"}) {
   const path = usePathname();
   const router = useRouter();
   const { activeOrg: org, logout } = useStore();
+  function preload(href: string) {
+    if (!org || mode !== "org" || href === path) return;
+    const request = href === "/dashboard/analytics" ? analyticsApi.dashboard(org.id) : orgApi.overview(org.id);
+    void request.catch(() => undefined);
+  }
   const { walletAddress, connect, disconnect, isConnecting, error } = usePeraWallet();
   const wrong = org?.wallet_address && walletAddress && org.wallet_address !== walletAddress;
   return <>
@@ -37,7 +43,8 @@ export function Navigation({mode}:{mode:"org"|"regulator"}) {
     </div></header>
     <nav className="tabs" aria-label="Workspace">
       {(mode==="org"?organisation:review).map(([href,label])=>
-        <Link key={href} href={href} aria-current={path===href?"page":undefined}>{label}</Link>)}
+        <Link key={href} href={href} onMouseEnter={()=>preload(href)} onFocus={()=>preload(href)} onTouchStart={()=>preload(href)}
+          aria-current={path===href?"page":undefined}>{label}</Link>)}
       <small>TestNet</small>
     </nav>
     {error && mode==="org" && <p className="notice" role="alert">{error}</p>}
