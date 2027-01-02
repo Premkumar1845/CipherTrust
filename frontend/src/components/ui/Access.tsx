@@ -10,6 +10,7 @@ import { usePeraWallet } from "@/lib/usePeraWallet";
 import { Archive } from "./Archive";
 import { PublicOnly } from "./PublicOnly";
 import { Brand } from "./Brand";
+import { ThemeToggle } from "./ThemeToggle";
 
 export function Access({mode}: {mode:"login"|"register"|"connect"|"setup"}) {
   const router = useRouter();
@@ -51,7 +52,11 @@ export function Access({mode}: {mode:"login"|"register"|"connect"|"setup"}) {
   const view = <main className="access"><div className="access-frame">
     <aside><Brand/><Archive/><p>Algorand TestNet · Demonstration workspace</p></aside>
 
-    <section><div className="small-brand"><Brand/></div><p className="eyebrow">{register ? "Organisation · 01 / 02" : setup ? "Organisation · 02 / 02" : "Algorand TestNet"}</p>
+    <section><div className="small-brand"><Brand/></div>
+    <div className="access-heading">
+      <p className="eyebrow">{register ? "Organisation · 01 / 02" : setup ? "Organisation · 02 / 02" : "Algorand TestNet"}</p>
+      <ThemeToggle/>
+    </div>
     <h1>{title}</h1>
     {mode === "connect" ? <WalletPanel/> : <>
       <form onSubmit={submit}>
