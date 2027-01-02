@@ -40,8 +40,8 @@ async def note_for(db: AsyncSession, org_id: int, request: Anchor) -> bytes:
             raise HTTPException(409, "This account already belongs to another organisation.")
         source = f"{org.name}:{org.created_at.isoformat()}:{request.address}"
     else:
-        if not org.is_registered_onchain or org.wallet_address != request.address:
-            raise HTTPException(409, "Connect the wallet registered to this organisation.")
+        if not org.is_registered_onchain:
+            raise HTTPException(409, "Register your organisation with Pera first.")
         model = ConsentRecord if request.kind == "consent" else ZKProof
         record = await db.get(model, request.record_id)
         if not record or record.organization_id != org_id:
@@ -64,25 +64,28 @@ async def note_for(db: AsyncSession, org_id: int, request: Anchor) -> bytes:
                 source = f"DPDPA:{source}:{record.txn_id}"
     if not source:
         raise HTTPException(409, "Record hash missing.")
+    # Keep existing registration-wallet notes valid, including pending retries.
+    # A different account gets a note specific to that transaction sender.
+    if request.kind != "identity" and request.address != org.wallet_address:
+        source = f"{source}:sender:{request.address}"
     digest = hashlib.sha256(source.encode()).hexdigest()
     return f"CipherTrust/TestNet/v1/{request.kind}/{org_id}/{request.record_id}/{digest}".encode()
 
 
 async def verify_anchor(db, org_id, kind, record_id, txid, address=None):
-    org = await db.get(Organization, org_id)
-    signer = address or (org and org.wallet_address)
-    if not signer:
-        raise HTTPException(409, "Register your organisation with Pera first.")
-    request = Anchor(kind=kind, record_id=record_id, address=signer)
-    expected = await note_for(db, org_id, request)
     try:
         response = await run_in_threadpool(algorand.get_transaction, txid)
     except Exception as exc:
         raise HTTPException(503, "Waiting for TestNet indexing. Retry to check the same transaction.") from exc
     txn = response.get("transaction") or {}
+    signer = txn.get("sender")
+    if not isinstance(signer, str) or not is_valid_address(signer) or (kind == "identity" and signer != address):
+        raise HTTPException(422, "The transaction sender does not match the signing account.")
+    request = Anchor(kind=kind, record_id=record_id, address=signer)
+    expected = await note_for(db, org_id, request)
     payment = txn.get("payment-transaction") or {}
     if not (txn.get("id") == txid and txn.get("confirmed-round") and txn.get("tx-type") == "pay"
-            and txn.get("sender") == signer and payment.get("receiver") == signer
+            and payment.get("receiver") == signer
             and payment.get("amount") == 0 and not payment.get("close-remainder-to")
             and not txn.get("rekey-to") and txn.get("note") == base64.b64encode(expected).decode()):
         raise HTTPException(422, "The transaction does not match this TestNet record.")
