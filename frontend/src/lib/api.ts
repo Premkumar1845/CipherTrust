@@ -8,16 +8,48 @@ export const api = axios.create({
   headers: { "Content-Type": "application/json" },
 });
 
-// Share concurrent reads only. Never retain results across writes or sessions.
+// Only reuse owner dashboard data in this tab. Session and permission checks stay live.
 const pending = new Map<string, Promise<import("axios").AxiosResponse>>();
+const recent = new Map<string, { expires: number; data: unknown }>();
+
+export function clearDashboard() {
+  pending.clear();
+  recent.clear();
+}
+
 useStore.subscribe((state, previous) => {
-  if (state.token !== previous.token) pending.clear();
+  if (state.token !== previous.token || state.activeOrg?.id !== previous.activeOrg?.id) clearDashboard();
 });
 
-export function readOnce(path: string) {
+export function readOnce(path: string): Promise<{data: any}> {
+  const cached = recent.get(path);
+  if (cached && cached.expires > Date.now()) return Promise.resolve({data: cached.data});
+  recent.delete(path);
   const existing = pending.get(path);
   if (existing) return existing;
-  const request = api.get(path).finally(() => {
+  const orgId = useStore.getState().activeOrg?.id;
+  const snapshot = pending.get(`/orgs/${orgId}/overview`);
+  if (snapshot && orgId) {
+    const field = path === `/consent/${orgId}/records` ? "records"
+      : path === `/proofs/${orgId}` ? "proofs"
+      : path === `/compliance/${orgId}/certificates` ? "certificates" : null;
+    if (field) return snapshot.then(({data}) => ({data: data[field]}));
+  }
+  const request = api.get(path).then(response => {
+    const {activeOrg, token} = useStore.getState();
+    if (pending.get(path) !== request || !token || !activeOrg) return response;
+    const id = activeOrg.id;
+    const expires = Date.now() + 15000;
+    if (path === `/orgs/${id}/overview`) {
+      recent.set(path, {expires, data: response.data});
+      recent.set(`/consent/${id}/records`, {expires, data: response.data.records});
+      recent.set(`/proofs/${id}`, {expires, data: response.data.proofs});
+      recent.set(`/compliance/${id}/certificates`, {expires, data: response.data.certificates});
+    } else if (path === `/analytics/${id}/dashboard`) {
+      recent.set(path, {expires, data: response.data});
+    }
+    return response;
+  }).finally(() => {
     if (pending.get(path) === request) pending.delete(path);
   });
   pending.set(path, request);
@@ -25,7 +57,7 @@ export function readOnce(path: string) {
 }
 
 function invalidateWrites(method?: string) {
-  if (method !== "get") pending.clear();
+  if (method !== "get") clearDashboard();
 }
 
 // Attach JWT token if present
@@ -44,6 +76,7 @@ api.interceptors.response.use(response => {
   invalidateWrites(response.config.method);
   return response;
 }, error => {
+  invalidateWrites(error.config?.method);
   const { token, logout } = useStore.getState();
   if (error.response?.status === 401 && token &&
       error.config?.headers?.Authorization === `Bearer ${token}` &&
@@ -52,6 +85,7 @@ api.interceptors.response.use(response => {
 });
 
 export const authApi = {
+  warm: () => readOnce("/health").catch(() => undefined),
   register: (data: { email: string; password: string; full_name: string }) =>
     api.post("/auth/register", data),
 
@@ -62,6 +96,7 @@ export const authApi = {
 // ─── Organizations ────────────────────────────────────────────────────────────
 
 export const orgApi = {
+  overview: (id: number) => readOnce(`/orgs/${id}/overview`),
   create: (name: string, wallet_address?: string) =>
     api.post("/orgs/", { name, wallet_address }),
   list: () => readOnce("/orgs/"),
