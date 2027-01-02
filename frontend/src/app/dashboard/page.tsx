@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowRight, ArrowUpRight, Check, RefreshCw } from "lucide-react";
 import { useStore } from "@/lib/store";
 import DashboardLoading from "./loading";
-import { readOnce, orgApi, consentApi, proofApi, complianceApi } from "@/lib/api";
+import { clearDashboard, orgApi } from "@/lib/api";
 import { actionError, publish, usePeraWallet } from "@/lib/usePeraWallet";
 import { Archive } from "@/components/ui/Archive";
 
@@ -33,10 +33,10 @@ export default function Dashboard() {
     if (!id) return;
     let active = true;
     setError("");
-    setData(undefined);
-    Promise.all([consentApi.list(id),proofApi.list(id),complianceApi.certificates(id),readOnce("/orgs/"+id+"/signing")])
-      .then(([records,proofs,certificates,signing])=>{
-        if (active) setData({records:records.data,proofs:proofs.data,certificates:certificates.data,signing:signing.data});
+    if (!version) setData(undefined);
+    orgApi.overview(id)
+      .then(({data})=>{
+        if (active) setData(data);
       }).catch(()=>{if(active)setError("Could not load your work queue. Please retry.");});
     return ()=>{active=false;};
   },[id,version]);
@@ -84,7 +84,7 @@ export default function Dashboard() {
   ].sort((a,b)=>Date.parse(b.date)-Date.parse(a.date)).slice(0,5);
 
   return <div className="overview">
-    <div className="overview-title"><h1>Overview</h1><button onClick={()=>refresh(v=>v+1)} aria-label="Refresh overview"><RefreshCw size={17}/></button></div>
+    <div className="overview-title"><h1>Overview</h1><button onClick={()=>{clearDashboard();refresh(v=>v+1);}} aria-label="Refresh overview"><RefreshCw size={17}/></button></div>
     {error && <p role="alert" className="notice">{error}</p>}
     {receipt && <a className="flow-link" target="_blank" rel="noreferrer" href={"https://lora.algokit.io/testnet/transaction/"+receipt}>Registration confirmed · View transaction ↗</a>}
     <section className="spotlight">
