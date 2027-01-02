@@ -90,8 +90,8 @@ export async function publish<T>(
   const { activeOrg: org, walletAddress: address, token } = useStore.getState();
   if (!org || !token) throw new Error("Sign in to your organisation first.");
   if (!address) throw new Error("Connect Pera Wallet using the button at the top of this page.");
-  if (kind !== "identity" && org.wallet_address !== address)
-    throw new Error("Open Overview and connect the registered organisation account.");
+  if (kind !== "identity" && !org.is_registered_onchain)
+    throw new Error("Register your organisation on Overview before signing.");
   if (signing) throw new Error("Finish the current Pera request first.");
   if (process.env.NEXT_PUBLIC_ALGORAND_NETWORK !== "testnet")
     throw new Error("This workspace only supports TestNet.");
