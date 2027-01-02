@@ -26,7 +26,6 @@ export function Navigation({mode}:{mode:"org"|"regulator"}) {
     void request.catch(() => undefined);
   }
   const { walletAddress, connect, disconnect, isConnecting, error } = usePeraWallet();
-  const wrong = org?.wallet_address && walletAddress && org.wallet_address !== walletAddress;
   return <>
     <header className="topline"><div><Brand/>
       <span className="org-name">{org?.name || "Regulator portal"}</span>
@@ -48,8 +47,7 @@ export function Navigation({mode}:{mode:"org"|"regulator"}) {
       <small>TestNet</small>
     </nav>
     {error && mode==="org" && <p className="notice" role="alert">{error}</p>}
-    {wrong && <p className="notice" role="alert">Disconnect this account and select the registered wallet ending in {org.wallet_address?.slice(-6)}.</p>}
     {mode==="org" && path!=="/dashboard" && !org?.is_registered_onchain &&
-      <Link className="notice" href="/dashboard">Save records anytime. Register your wallet before signing. <ArrowRight size={16}/></Link>}
+      <Link className="notice" href="/dashboard">Save records anytime. Register your organisation before signing. <ArrowRight size={16}/></Link>}
   </>;
 }
