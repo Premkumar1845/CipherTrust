@@ -321,6 +321,7 @@ On Windows, run `start-local.cmd` after installing frontend dependencies and set
 1. Sign in or create an organisation administrator account. Reviewers use provisioned accounts.
 2. Open Overview and select **Connect Pera**. Use a dedicated TestNet account with enough balance for fees. [Get TestNet ALGO](https://lora.algokit.io/testnet/fund).
 3. Select **Sign registration**. Check that the recipient is your own account, the amount is zero and the fee is 0.001 TestNet ALGO. Approve in Pera.
+   Registration is a one-time step. An authenticated organisation administrator can disconnect and connect a different funded Pera TestNet account for future transactions. Finish any pending approvals before switching. The organisation DID and previous transactions stay unchanged.
 4. Choose **Save & sign once**, or save a draft and choose **Sign** later. Confirmation creates a local demo proof and certificate that both reference the signed consent transaction. Neither requires a separate wallet approval.
    For an older active consent that already has a transaction ID, choose **Create evidence**. This preserves historical transactions and creates the linked records once. Deleting or revoking consent expires its linked certificate and retains proof history. Deleting a certificate keeps its proof and consent. Local deletion cannot remove a TestNet transaction.
 5. If indexing is delayed, keep the tab open and retry the same action. The tab retains the submitted transaction ID until confirmation.
