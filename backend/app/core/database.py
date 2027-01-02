@@ -1,16 +1,29 @@
+import ssl
 from typing import AsyncGenerator
 
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
 from app.core.config import settings
 
-_db_url = settings.async_database_url
+_db_url = make_url(settings.async_database_url)
 _engine_kwargs: dict = {
     "echo": settings.DEBUG,
     "pool_pre_ping": True,
 }
-if not _db_url.startswith("sqlite"):
+if (_db_url.host or "").endswith(".neon.tech"):
+    # asyncpg takes an SSL context instead of libpq's DSN parameters.
+    _db_url = _db_url.difference_update_query(["sslmode", "channel_binding"])
+    _engine_kwargs.update(
+        pool_size=2,
+        max_overflow=2,
+        pool_timeout=10,
+        pool_recycle=240,
+        pool_use_lifo=True,
+        connect_args={"ssl": ssl.create_default_context(), "timeout": 15},
+    )
+elif _db_url.get_backend_name() != "sqlite":
     _engine_kwargs.update(
         {
             "pool_size": 5,
