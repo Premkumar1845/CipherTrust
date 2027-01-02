@@ -4,6 +4,7 @@ CipherTrust — Auth Routes
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from starlette.concurrency import run_in_threadpool
 
 from app.core.database import get_db
 from app.core.security import (
@@ -18,9 +19,13 @@ from app.schemas.schemas import (
 router = APIRouter()
 
 
+class AuthResult(TokenResponse):
+    organization: OrgResponse | None = None
+
+
 # ─── Register ──────────────────────────────────────────────────────────────────
 
-@router.post("/register", response_model=TokenResponse, status_code=201)
+@router.post("/register", response_model=AuthResult, status_code=201)
 async def register(payload: UserRegisterRequest, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(User).where(User.email == payload.email))
     if result.scalar_one_or_none():
@@ -28,26 +33,28 @@ async def register(payload: UserRegisterRequest, db: AsyncSession = Depends(get_
 
     user = User(
         email=payload.email,
-        hashed_password=hash_password(payload.password),
+        hashed_password=await run_in_threadpool(hash_password, payload.password),
         full_name=payload.full_name,
         role=payload.role,
     )
     db.add(user)
     await db.flush()
-    await db.refresh(user)
 
     token = create_access_token({"sub": str(user.id), "role": user.role})
-    return TokenResponse(access_token=token, user_id=user.id, role=user.role)
+    return AuthResult(access_token=token, user_id=user.id, role=user.role)
 
 
 # ─── Login ─────────────────────────────────────────────────────────────────────
 
-@router.post("/login", response_model=TokenResponse)
+@router.post("/login", response_model=AuthResult)
 async def login(payload: UserLoginRequest, db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(User).where(User.email == payload.email))
-    user = result.scalar_one_or_none()
+    result = await db.execute(
+        select(User, Organization).outerjoin(Organization, User.organization_id == Organization.id)
+        .where(User.email == payload.email)
+    )
+    user, org = result.one_or_none() or (None, None)
 
-    if not user or not verify_password(payload.password, user.hashed_password):
+    if not user or not await run_in_threadpool(verify_password, payload.password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
@@ -56,7 +63,10 @@ async def login(payload: UserLoginRequest, db: AsyncSession = Depends(get_db)):
         raise HTTPException(status_code=403, detail="Account is inactive")
 
     token = create_access_token({"sub": str(user.id), "role": user.role})
-    return TokenResponse(access_token=token, user_id=user.id, role=user.role)
+    return AuthResult(
+        access_token=token, user_id=user.id, role=user.role,
+        organization=OrgResponse.model_validate(org) if org and user.role == "org_admin" else None,
+    )
 
 
 # ─── Profile ──────────────────────────────────────────────────────────────────
