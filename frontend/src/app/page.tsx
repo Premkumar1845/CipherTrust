@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { Brand } from "@/components/ui/Brand";
+import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { Archive } from "@/components/ui/Archive";
 import { PublicOnly } from "@/components/ui/PublicOnly";
 
@@ -9,6 +10,7 @@ export default function Home() {
     <header className="mast"><Brand/><nav>
       <Link className="desktop-link" href="/regulator">Regulator portal <ArrowUpRight size={15}/></Link>
       <Link className="outline-link" href="/login">Sign in <ArrowRight size={16}/></Link>
+      <ThemeToggle/>
     </nav></header>
     <section className="hero">
       <div><p className="eyebrow">Consent management &nbsp; / &nbsp; Algorand TestNet</p>
