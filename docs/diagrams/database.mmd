@@ -1,0 +1,6 @@
+erDiagram
+    organizations o|--o{ users : includes
+    organizations ||--o{ consent_records : records
+    organizations ||--o{ zk_proofs : owns
+    organizations ||--o{ compliance_certificates : holds
+    zk_proofs ||--o{ compliance_certificates : supports
