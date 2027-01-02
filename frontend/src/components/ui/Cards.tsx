@@ -32,7 +32,7 @@ export function StatCard({ label, value, sub, accent = "indigo", icon }: StatCar
       <div className="flex items-start justify-between">
         <div>
           <p className="text-xs font-medium text-slate-500 uppercase tracking-wider mb-2">{label}</p>
-          <p className={clsx("text-3xl font-display font-bold tracking-tight", cfg.text)}>{value}</p>
+          <p className={clsx("text-xl md:text-2xl font-display font-bold tracking-tight", cfg.text)}>{value}</p>
           {sub && <p className="text-xs text-slate-600 mt-1.5">{sub}</p>}
         </div>
         {icon && (
