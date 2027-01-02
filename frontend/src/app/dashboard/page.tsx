@@ -70,7 +70,7 @@ export default function Dashboard() {
   const registered = org.is_registered_onchain;
   const next = !registered ? 0 : !active.length || unsigned ? 1 : missing ? 2 : certificates.length ? 3 : 4;
   const steps = [
-    ["Register your organisation", "Link your Pera account with a signed TestNet note. This account will sign future records.", walletAddress?"Sign registration":"Connect Pera", "/dashboard"],
+    ["Register your organisation", "Sign a TestNet note to register once. You can use a different Pera account for future records.", walletAddress?"Sign registration":"Connect Pera", "/dashboard"],
     [unsigned ? "Sign saved consent" : "Record your first consent", "One Pera approval creates a demo proof and certificate with the same transaction ID.", unsigned?"Review records":"Add consent", "/dashboard/consent"],
     ["Complete older records", "Create evidence from an existing consent transaction without signing again.", "Review records","/dashboard/consent"],
     ["Review your certificates", "Download a demo certificate and follow its transaction back to the consent.", "View certificates","/dashboard/certificates"],
@@ -114,7 +114,7 @@ export default function Dashboard() {
     </div>
     <section id="signing" className="signing">
       <h2>Algorand signing</h2>
-      <p>{org.wallet_address ? "Registered account · "+org.wallet_address : walletAddress ? "Connected account · "+walletAddress : "No account connected"}</p>
+      <p>{walletAddress ? "Signing account · "+walletAddress : "Connect a Pera account to sign."}</p>
       <p>TestNet note · 0 ALGO to yourself · 0.001 ALGO network fee per signature. <a href="https://lora.algokit.io/testnet/fund" target="_blank" rel="noreferrer">Get TestNet ALGO ↗</a></p>
       <details><summary>Network and signer details</summary>
         <p>Network · {signing.network} &nbsp; / &nbsp; Server signer · {signing.deployer}</p>
