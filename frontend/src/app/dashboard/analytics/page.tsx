@@ -74,7 +74,7 @@ export default function AnalyticsPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         <div className="glass gradient-border p-5 md:col-span-1 flex flex-col items-center justify-center text-center crypto-pulse">
           <p className="text-xs text-slate-400 mb-1 font-display">Compliance grade</p>
-          <p className={`text-6xl font-bold font-display ${GRADE_COLOR[grade]}`}>{grade}</p>
+          <p className={`text-3xl md:text-4xl font-bold font-display ${GRADE_COLOR[grade]}`}>{grade}</p>
           <p className="text-xs text-slate-500 mt-1">Score: {score}/100</p>
         </div>
         <StatCard label="Total consents" value={counts.total_consents ?? 0} accent="indigo" />
@@ -161,14 +161,14 @@ export default function AnalyticsPage() {
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(38,68,124,0.10)" vertical={false} />
                 <XAxis
                   dataKey="date"
-                  tick={{ fill: "#64748b", fontSize: "0.875rem" }}
+                  tick={{ fill: "var(--muted)", fontSize: "0.875rem" }}
                   tickFormatter={(v) => v.slice(5)}
                   tickLine={false}
                   axisLine={false}
                   interval="preserveStartEnd" minTickGap={20}
                 />
                 <YAxis
-                  tick={{ fill: "#64748b", fontSize: "0.875rem" }}
+                  tick={{ fill: "var(--muted)", fontSize: "0.875rem" }}
                   tickLine={false}
                   axisLine={false}
                   allowDecimals={false}
@@ -197,14 +197,14 @@ export default function AnalyticsPage() {
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(38,68,124,0.10)" vertical={false} />
                 <XAxis
                   dataKey="date"
-                  tick={{ fill: "#64748b", fontSize: "0.875rem" }}
+                  tick={{ fill: "var(--muted)", fontSize: "0.875rem" }}
                   tickFormatter={(v) => v.slice(5)}
                   tickLine={false}
                   axisLine={false}
                   interval="preserveStartEnd" minTickGap={20}
                 />
                 <YAxis
-                  tick={{ fill: "#64748b", fontSize: "0.875rem" }}
+                  tick={{ fill: "var(--muted)", fontSize: "0.875rem" }}
                   tickLine={false}
                   axisLine={false}
                   allowDecimals={false}
