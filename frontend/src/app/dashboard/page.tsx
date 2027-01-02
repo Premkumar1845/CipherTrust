@@ -97,7 +97,7 @@ export default function Dashboard() {
     </section>
     <div className="overview-grid">
       <section><h2>Work queue</h2>
-        {["Organisation","Consent records","Demo proofs","Certificates"].map((name,i)=>{
+        {["Organisation","Consent records","Proofs","Certificates"].map((name,i)=>{
           const count=[registered?"Registered":"Setup required",unsigned+" unsigned",verified.length+" verified",certificates.length+" issued"][i];
           const done=[registered,active.length>0&&!unsigned,verified.length>0,certificates.length>0][i];
           const row=<><span className={done?"done":""}>{done?<Check size={15}/>:"0"+(i+1)}</span>
