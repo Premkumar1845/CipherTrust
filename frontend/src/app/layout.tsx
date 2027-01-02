@@ -15,7 +15,19 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="studio">
+    <html lang="en" className="studio" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: `
+          (function () {
+            var theme;
+            try { theme = localStorage.getItem("ciphertrust-theme"); } catch {}
+            if (theme !== "light" && theme !== "dark") {
+              theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+            }
+            document.documentElement.dataset.theme = theme;
+          })();
+        ` }} />
+      </head>
       <body className="min-h-screen antialiased font-sans">
         <ToastProvider>
           {children}
